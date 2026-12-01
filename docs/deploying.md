@@ -119,6 +119,10 @@ Configuration is a YAML file plus environment variables. The file comes from `-c
 | `ui.serve` | `HOURGLASS_UI_SERVE` | `true` | Serve the bundled UI at `/`. `false` for split mode. A boolean |
 | `cors.allowed_origins` | `HOURGLASS_CORS_ALLOWED_ORIGINS` | empty | Comma-separated origins allowed credentialed CORS. Only for UI development from another origin |
 | `metrics.listen` | `HOURGLASS_METRICS_LISTEN` | empty (off) | Address of the metrics listener. Must differ from `listen` |
+| `branding.name` | `HOURGLASS_BRANDING_NAME` | `Hourglass` | The product name the UI shows. At most 40 characters. See [Branding](#branding) |
+| `branding.logo` | `HOURGLASS_BRANDING_LOGO` | the built-in mark | Path of the logo shown beside the name: `.svg`, `.png`, `.jpg`, `.jpeg` or `.webp` |
+| `branding.favicon` | `HOURGLASS_BRANDING_FAVICON` | the built-in icon | Path of the browser tab icon: `.ico`, `.png` or `.svg` |
+| `branding.apple_touch_icon` | `HOURGLASS_BRANDING_APPLE_TOUCH_ICON` | the built-in icon | Path of the home-screen icon: a 180 × 180 `.png` |
 | none | `HOURGLASS_CONFIG` | none | Path of the config file, when `-config` is not given |
 | `provider.config.password` | `HOURGLASS_VSPHERE_PASSWORD` | none | The vSphere password, when the block has none |
 
@@ -222,6 +226,50 @@ What it does, in short:
 - You see both on Admin, Settings: the number of stored weights the limits exclude at once, and the last refused report (time, account, message) as it arrives. The same two are in `last_weights_report` and `last_weights_refusal` of `GET /api/v1/admin/collector`; they are null while the feature is off. The last refusal is kept in memory and is lost at a restart.
 
 **Per-setup override.** A setup can carry a weight override (Admin, Setup inventory, "Weight override", or `weight_override` in `POST` and `PUT /api/v1/admin/setups`). It pins that setup's weight above a reported weight and above the rate rules, whether reported weights are on or off, and is not bound by the reported minimum and maximum. It pins the weight, not the cost: the pressure multiplier still applies. Use it to exempt a setup from reports. On `PUT` an absent field leaves it unchanged, `null` clears it, and a number sets it; it belongs to the setup and survives a rename, and setting and clearing it are audited. A metering policy's `Decision.Weight` above 0 still replaces the result for its hold and poll.
+
+## Branding
+
+You can run the product under your own name with your own logo and icons. Set any of the four `branding` settings and restart; leave them all out and it is Hourglass with the built-in icons.
+
+```yaml
+branding:
+  name: Northwind
+  logo: /etc/hourglass/branding/logo.svg
+  favicon: /etc/hourglass/branding/favicon.ico
+  apple_touch_icon: /etc/hourglass/branding/apple-touch-icon.png
+```
+
+With the image, mount the files and name them in the environment (the other settings of your deployment are left out here):
+
+```sh
+docker run -d --name northwind -p 8080:8080 -v hourglass-data:/data \
+  -v "$PWD/branding:/branding:ro" \
+  -e HOURGLASS_BRANDING_NAME=Northwind \
+  -e HOURGLASS_BRANDING_LOGO=/branding/logo.svg \
+  -e HOURGLASS_BRANDING_FAVICON=/branding/favicon.ico \
+  -e HOURGLASS_BRANDING_APPLE_TOUCH_ICON=/branding/apple-touch-icon.png \
+  ghcr.io/panset/hourglass:v1.0.0
+```
+
+The container runs as uid 65532, so the files must be readable by it.
+
+| Setting | Where it shows | What to supply |
+| --- | --- | --- |
+| `name` | The browser tab title, the top bar, the sign-in, change-password and not-authorized pages, and the sentences that name the product | One line, at most 40 characters |
+| `logo` | Beside the name, wherever the name is a heading | A simple mark, best as SVG. It is drawn at the height of the text (about 18 px in the top bar) and at most eight times as wide |
+| `favicon` | The browser tab | An `.ico` with 16, 32 and 48 px sizes, or a square `.png`, for the widest support. An `.svg` works only in browsers that draw vector tab icons |
+| `apple_touch_icon` | The home screen of a phone or tablet | A 180 × 180 `.png` with no transparency |
+
+What to know:
+
+- **Each setting is independent.** Set all four for a full rebrand. A setting you leave out keeps the built-in value: `name` alone gives you your name beside the Hourglass mark and icons. At start the log line `custom branding` lists which parts are custom.
+- **A bad file stops the start.** A file that is missing, empty, larger than 1 MiB, of a format the setting does not accept, or not what its extension says is an error at start, with the setting and the path in the message.
+- **A change needs a restart.** The files are read once. Browsers check the images on each page load, so users get the new ones without clearing anything, though a browser's own tab icon cache can lag for a while.
+- **Split mode: set it on the API container only.** The UI container gets the branding from the API through its proxy. Upgrade the API container first, then the UI container; a new UI in front of an older API shows the built-in name and no tab icon.
+- **It survives restarts and upgrades, as long as the settings and the files do.** The branding is configuration and files only: nothing about it is stored in the database, and nothing is built into the image or the binary. An upgrade that replaces the image or the binary and keeps your config file, your environment and the image files therefore keeps the branding, and no migration can change it. Keep the image files where an upgrade does not replace them: on a mounted volume or in a directory beside the config file, never copied into the container's own filesystem or into the directory you unpack a release over. Because a missing file stops the start, a lost file is an error you see at once and not a silent return to the built-in look.
+- **Rolling back to a release without branding.** A release older than this feature refuses a config file with a `branding` block, as it refuses every key it does not know. Remove the block before you roll back, or set the branding only through the `HOURGLASS_BRANDING_*` variables, which an older release ignores.
+- **Only what people see is renamed.** The binaries, the `HOURGLASS_*` variables, the session cookie, the metric names, the webhook headers `X-Hourglass-Event` and `X-Hourglass-Signature`, and the log lines keep their names, so your scripts, dashboards and webhook receivers do not change.
+- The branding is public: `GET /api/v1/branding` and the image routes under it answer without a session, because the sign-in page shows them. They hold the name and the images and nothing else.
 
 ## Sign-in: OIDC
 
@@ -639,6 +687,17 @@ No migration and no configuration change. The Setups page changes (see [UI notes
 - **No label columns, no "Available labels" block, no display label keys field.** The Setups table's columns are Setup, State, Held by, Cost (tokens / h) and actions; a setup's labels are in its details panel only. The "Available labels" chips are gone: the Label selector box suggests label keys and values as you type, and a value the selector cannot express is suggested after `key=` and, when picked, becomes an exact-match filter applied in the browser (see [UI notes](ui-notes.md#setups-setups)). The "Display label keys" field has left Admin, Settings.
 - **A stored `display_label_keys` value stays, unread.** No migration clears it. It is kept in the database, still validated, audited and returned by `GET /api/v1/setups` and the settings routes, and no page reads it. It can be changed only through `PUT /api/v1/admin/settings`, which still requires the key; the Settings page sends the stored value back unchanged when it saves another setting. A script that sets it keeps working and has no visible effect.
 - **Split mode and the setting.** An older UI against the new API still shows the label columns and the field and works, because the API is unchanged. The new UI against an older API works too: it keeps sending the key.
+
+### Upgrading to v1.4.0 (your own name, logo and icons)
+
+No migration and no configuration change. A deployment that sets nothing looks as it did: Hourglass, with the same mark and icons. To show your own, see [Branding](#branding).
+
+- **Five added public routes. Nothing is removed or renamed.** `GET /api/v1/branding` (the product name and the logo's address) and the image routes `/api/v1/branding/logo`, `/favicon`, `/favicon-scalable` and `/apple-touch-icon`. They answer without a session and hold only the name and the images.
+- **The icons moved.** The UI no longer ships `/favicon.ico`, `/favicon.svg` and `/apple-touch-icon.png`; the page links the API's image routes, and those three paths now answer with the page itself, like any other client route. If a reverse proxy, a monitor or a bookmark of yours fetches one of them, point it at the matching route above.
+- **The page title before the app loads is `Loading…`.** The app sets it to the product name as soon as it has read the branding. A check that reads the title of the static page must read `/api/v1/branding` instead.
+- **Split mode: upgrade the API container first.** The new UI against an older API gets a 404 for the branding and image routes: it shows the built-in name and no tab icon until the API is upgraded. An older UI against the new API works unchanged.
+- **Rolling back.** If you added a `branding` block to the config file, remove it before starting an older release, which refuses a key it does not know. The `HOURGLASS_BRANDING_*` variables can stay: an older release ignores them.
+- **A custom binary** built on `pkg/hourglass` gets the same settings and routes with no code change.
 
 ## Data retention
 

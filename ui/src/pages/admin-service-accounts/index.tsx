@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { Alert, Badge, Button, Chip, ConfirmDialog, Field, Input, Modal, Table, Time } from "../../components";
 import { useApi } from "../../hooks/useApi";
+import { useBrand } from "../../shell/brand";
 import shared from "../admin-shared/admin.module.css";
 import { errorText, useAction } from "../admin-shared/useAction";
 import {
@@ -107,6 +108,7 @@ function AccountDialog({ account, onClose, onDone }: { account?: ServiceAccount;
 
 /** Issue a token, then show it once. The token lives in this component's state only and goes with it on close. */
 function IssueDialog({ account, onClose, onDone }: { account: ServiceAccount; onClose: () => void; onDone: () => void }) {
+  const brand = useBrand();
   const [expires, setExpires] = useState("");
   const [local, setLocal] = useState<string>();
   const [issued, setIssued] = useState<IssuedServiceToken>();
@@ -161,7 +163,7 @@ function IssueDialog({ account, onClose, onDone }: { account: ServiceAccount; on
       >
         <div className={shared.region}>
           <Alert tone="warning">
-            This is the only time the token is shown. Hourglass keeps only a hash and cannot show it again. Copy it now
+            This is the only time the token is shown. {brand.name} keeps only a hash and cannot show it again. Copy it now
             and store it where the service reads its secrets.
           </Alert>
           <Field label="Token">
@@ -209,6 +211,7 @@ type Dialog =
   | { kind: "revoke"; account: ServiceAccount; token: ServiceToken };
 
 export default function Page() {
+  const brand = useBrand();
   const list = useApi(listServiceAccounts, [], { pollMs: POLL_MS });
   const [dialog, setDialog] = useState<Dialog>();
   const [notice, setNotice] = useState<string>();
@@ -270,7 +273,7 @@ export default function Page() {
       {header}
       {notice ? <Alert tone="success">{notice}</Alert> : null}
       <p className={shared.note}>
-        A service account is a program, such as a lab inventory system, that reports to Hourglass or reads its state. Its
+        A service account is a program, such as a lab inventory system, that reports to {brand.name} or reads its state. Its
         tokens work only on the integration routes, never in this dashboard.
       </p>
 

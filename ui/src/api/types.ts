@@ -9,6 +9,7 @@ export type Role = S["Role"];
 export type Me = S["Me"];
 export type Pressure = S["Pressure"];
 export type AuthMethods = S["AuthMethods"];
+export type Branding = S["Branding"];
 export type AdminUserList = S["AdminUserList"];
 export type ErrorCode = S["ErrorCode"];
 export type LocalSignInRequest = S["LocalSignInRequest"];

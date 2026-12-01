@@ -8,6 +8,7 @@ go_library(
         "admin_system.go",
         "admin_views.go",
         "api.go",
+        "branding.go",
         "handlers_admin.go",
         "handlers_integration.go",
         "handlers_service.go",
@@ -25,6 +26,7 @@ go_library(
     deps = [
         "//internal/api/apierr",
         "//internal/auth",
+        "//internal/branding",
         "//internal/collector",
         "//internal/events",
         "//internal/holds",
@@ -47,6 +49,7 @@ go_test(
         "admin_system_test.go",
         "admin_testenv_test.go",
         "admin_users_test.go",
+        "branding_test.go",
         "contract_test.go",
         "display_names_test.go",
         "greeting_test.go",
@@ -107,6 +110,7 @@ go_test(
     deps = [
         "//internal/api/apierr",
         "//internal/auth",
+        "//internal/branding",
         "//internal/collector",
         "//internal/events",
         "//internal/holds",

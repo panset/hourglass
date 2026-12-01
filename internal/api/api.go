@@ -12,6 +12,7 @@
 //	handlers_service.go      the service-account admin routes
 //	handlers_integration.go  the /api/v1/integration/ routes (service tokens)
 //	health.go                GET /healthz
+//	branding.go              the public branding routes (name, logo, icons)
 //
 // The /auth/* routes, GET /api/v1/auth/methods and GET /api/v1/session are
 // served by internal/auth.
@@ -26,6 +27,7 @@ import (
 
 	"github.com/panset/hourglass/internal/api/apierr"
 	"github.com/panset/hourglass/internal/auth"
+	"github.com/panset/hourglass/internal/branding"
 	"github.com/panset/hourglass/internal/collector"
 	"github.com/panset/hourglass/internal/events"
 	"github.com/panset/hourglass/internal/holds"
@@ -70,6 +72,9 @@ type Deps struct {
 	// Preapprovals is the sign-in approval step; the list route reads its
 	// file overlay. Nil means no file entries.
 	Preapprovals *Preapprover
+	// Branding is the product name and images the branding routes serve
+	// (docs/design/branding.md). Nil means the built-in set.
+	Branding *branding.Set
 	// Fallback serves every path that is not under /api/ or /auth/ and is
 	// not /healthz (the UI, later). Nil means a plain 404.
 	Fallback http.Handler
@@ -114,6 +119,9 @@ func build(d Deps) (http.Handler, *registrar) {
 	}
 	if d.Location == nil {
 		d.Location = time.UTC
+	}
+	if d.Branding == nil {
+		d.Branding = branding.Default()
 	}
 	a := &API{d: d, reported: reported.New(d.Store, d.Clock)}
 	reg := &registrar{mux: http.NewServeMux()}
@@ -177,6 +185,12 @@ func (a *API) guard(r Route, h http.Handler) http.Handler {
 func (a *API) handlers() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"getHealth": a.getHealth,
+		// branding.go
+		"getBranding":                a.getBranding,
+		"getBrandingLogo":            a.brandAsset(func(s *branding.Set) branding.Asset { return s.Logo }),
+		"getBrandingFavicon":         a.brandAsset(func(s *branding.Set) branding.Asset { return s.Favicon }),
+		"getBrandingFaviconScalable": a.brandAsset(func(s *branding.Set) branding.Asset { return s.FaviconScalable }),
+		"getBrandingAppleTouchIcon":  a.brandAsset(func(s *branding.Set) branding.Asset { return s.AppleTouchIcon }),
 		// handlers_user.go
 		"getMe":        a.getMe,
 		"listMyHolds":  a.listMyHolds,

@@ -315,3 +315,44 @@ func TestPRE6_PreapprovedUsersFileKey(t *testing.T) {
 		t.Errorf("redacted view: %v", got)
 	}
 }
+
+// BRAND-1, BRAND-2: the branding block is empty by default, comes from the
+// file or the environment, and the name is one short line of printable text.
+func TestBRAND2_BrandingBlock(t *testing.T) {
+	if d := Defaults(); d.Branding != (Branding{}) {
+		t.Fatalf("branding is set by default: %+v", d.Branding)
+	}
+	p := writeFile(t, "branding: {name: ' Northwind ', logo: /f/logo.svg, favicon: /f/favicon.ico, apple_touch_icon: /f/touch.png}\n")
+	c, err := Load(p, env(nil))
+	want := Branding{Name: "Northwind", Logo: "/f/logo.svg", Favicon: "/f/favicon.ico", AppleTouchIcon: "/f/touch.png"}
+	if err != nil || c.Branding != want {
+		t.Fatalf("file: %v %+v", err, c.Branding)
+	}
+	c, err = Load(p, env(map[string]string{
+		"HOURGLASS_BRANDING_NAME": "Ridgeline", "HOURGLASS_BRANDING_LOGO": "/e/logo.png",
+		"HOURGLASS_BRANDING_FAVICON": "/e/favicon.png", "HOURGLASS_BRANDING_APPLE_TOUCH_ICON": "/e/touch.png",
+	}))
+	want = Branding{Name: "Ridgeline", Logo: "/e/logo.png", Favicon: "/e/favicon.png", AppleTouchIcon: "/e/touch.png"}
+	if err != nil || c.Branding != want {
+		t.Fatalf("env over file: %v %+v", err, c.Branding)
+	}
+	got := c.Redacted()["branding"].(map[string]any)
+	if got["name"] != "Ridgeline" || got["logo"] != "/e/logo.png" || got["favicon"] != "/e/favicon.png" || got["apple_touch_icon"] != "/e/touch.png" {
+		t.Errorf("redacted view: %v", got)
+	}
+	if _, err := Load(writeFile(t, "branding: {title: x}\n"), env(nil)); err == nil {
+		t.Error("an unknown key in the branding block is accepted")
+	}
+	for name, v := range map[string]string{
+		"too long":     strings.Repeat("é", MaxBrandingNameRunes+1),
+		"two lines":    "Hill\nview",
+		"control char": "Hill\x07view",
+	} {
+		if _, err := Load("", env(map[string]string{"HOURGLASS_BRANDING_NAME": v})); err == nil || !strings.Contains(err.Error(), "branding.name") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if c, err := Load("", env(map[string]string{"HOURGLASS_BRANDING_NAME": strings.Repeat("é", MaxBrandingNameRunes)})); err != nil || c.Branding.Name == "" {
+		t.Errorf("a name of the maximum length: %v", err)
+	}
+}

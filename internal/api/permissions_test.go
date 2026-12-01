@@ -258,6 +258,8 @@ type permProbe struct {
 var probeOps = map[string]bool{
 	"oidcStart": true, "oidcCallback": true, "localSignIn": true, "changeLocalPassword": true, "logout": true,
 	"getHealth": true, "getAuthMethods": true, "getSession": true,
+	"getBranding": true, "getBrandingLogo": true, "getBrandingFavicon": true,
+	"getBrandingFaviconScalable": true, "getBrandingAppleTouchIcon": true,
 	"getMe": true, "listMyHolds": true, "listMyLedger": true, "getMyUsage": true, "getPressure": true,
 	"listSetups": true, "acquireSetup": true, "releaseHold": true,
 	"listAdminUsers": true, "setUserRoles": true, "rejectUser": true, "grantTokens": true, "resetBalance": true,
@@ -301,6 +303,16 @@ func (f *permFix) probe(op string, a permActor, mode probeMode) permProbe {
 		return permProbe{method: "GET", path: "/api/v1/auth/methods"}
 	case "getSession":
 		return permProbe{method: "GET", path: "/api/v1/session"}
+	case "getBranding":
+		return permProbe{method: "GET", path: "/api/v1/branding"}
+	case "getBrandingLogo":
+		return permProbe{method: "GET", path: "/api/v1/branding/logo"}
+	case "getBrandingFavicon":
+		return permProbe{method: "GET", path: "/api/v1/branding/favicon"}
+	case "getBrandingFaviconScalable":
+		return permProbe{method: "GET", path: "/api/v1/branding/favicon-scalable"}
+	case "getBrandingAppleTouchIcon":
+		return permProbe{method: "GET", path: "/api/v1/branding/apple-touch-icon"}
 	case "getMe":
 		return permProbe{method: "GET", path: "/api/v1/me"}
 	case "listMyHolds":
@@ -636,6 +648,13 @@ var permExtraCover = map[string]string{
 	"serviceReleaseHold":   "TestSVC8_ (SVC-1 to SVC-3, SVC-8) and the exhaustive test",
 	// The weights report (docs/design/reported-weights.md, D3).
 	"reportWeights": "TestWGT11_ (WGT-11), TestSVC3_, TestSVC8_ and the exhaustive test",
+	// Branding (docs/design/branding.md, BRAND-3 to BRAND-5): public, and it
+	// holds only the product name and images.
+	"getBranding":                "TestBRAND5_ (BRAND-5) and the exhaustive test",
+	"getBrandingLogo":            "TestBRAND5_ (BRAND-5) and the exhaustive test",
+	"getBrandingFavicon":         "TestBRAND5_ (BRAND-5) and the exhaustive test",
+	"getBrandingFaviconScalable": "TestBRAND5_ (BRAND-5) and the exhaustive test",
+	"getBrandingAppleTouchIcon":  "TestBRAND5_ (BRAND-5) and the exhaustive test",
 	// Pre-approved SSO users (docs/design/ledger-labels-onboarding.md, D3):
 	// admin-only like every user management route.
 	"listPreapprovals":  "TestPRE5_RoutesRefusedForEveryPrincipalButAnAdmin and the exhaustive test",
@@ -798,7 +817,8 @@ func TestPermissions_EveryRouteEveryActor(t *testing.T) {
 func everyRouteEveryActor(t *testing.T, f *permFix, rs []Route) {
 	exempt := func(r Route) bool { // routes that stay open to a user with no role (AUTH-4)
 		return r.Pattern == "/healthz" || strings.HasPrefix(r.Pattern, "/auth/") ||
-			(r.Method == "GET" && (r.Pattern == "/api/v1/auth/methods" || r.Pattern == "/api/v1/session"))
+			(r.Method == "GET" && (r.Pattern == "/api/v1/auth/methods" || r.Pattern == "/api/v1/session")) ||
+			r.Pattern == "/api/v1/branding" || strings.HasPrefix(r.Pattern, "/api/v1/branding/") // BRAND-5
 	}
 	for _, r := range rs {
 		t.Run(r.Method+" "+strings.ReplaceAll(r.Pattern, "/", "_"), func(t *testing.T) {

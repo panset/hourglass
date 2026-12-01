@@ -46,6 +46,8 @@ tags:
     description: Sign-in, sign-out and password change (AUTH-1 to AUTH-8).
   - name: Health
     description: Liveness.
+  - name: Branding
+    description: The product name and images the UI shows (docs/design/branding.md, BRAND-1 to BRAND-5).
   - name: Session
     description: Identity of the signed-in user (AUTH-5, UI-5).
   - name: Me
@@ -246,6 +248,123 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AuthMethods'}
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/branding:
+    get:
+      operationId: getBranding
+      tags: [Branding]
+      summary: The product name and logo the UI shows
+      description: |
+        Public, because the sign-in page shows it. It holds what the operator
+        set in the `branding` config block, or the built-in values. Nothing
+        else is returned.
+      security: []
+      x-roles: public
+      responses:
+        '200':
+          description: The branding.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Branding'}
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/branding/logo:
+    get:
+      operationId: getBrandingLogo
+      tags: [Branding]
+      summary: The logo shown beside the product name
+      description: |
+        The operator's logo (`branding.logo`), or the built-in mark when none
+        is set. A UI should draw this only when `logo_url` of
+        `GET /api/v1/branding` is not null.
+
+        The answer carries an `ETag`; send it back in `If-None-Match` to get a
+        304 when the image has not changed.
+      security: []
+      x-roles: public
+      responses:
+        '200':
+          description: The image. `Content-Type` names its format.
+          content:
+            image/svg+xml: {}
+            image/png: {}
+            image/jpeg: {}
+            image/webp: {}
+        '304':
+          description: The image has not changed since the `ETag` the request named.
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/branding/favicon:
+    get:
+      operationId: getBrandingFavicon
+      tags: [Branding]
+      summary: The browser tab icon
+      description: |
+        The operator's icon (`branding.favicon`), or the built-in ICO. Link it
+        as `rel="icon"`.
+
+        The answer carries an `ETag`; send it back in `If-None-Match` to get a
+        304 when the image has not changed.
+      security: []
+      x-roles: public
+      responses:
+        '200':
+          description: The image. `Content-Type` names its format.
+          content:
+            image/x-icon: {}
+            image/png: {}
+            image/svg+xml: {}
+        '304':
+          description: The image has not changed since the `ETag` the request named.
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/branding/favicon-scalable:
+    get:
+      operationId: getBrandingFaviconScalable
+      tags: [Branding]
+      summary: The browser tab icon for browsers that draw vector icons
+      description: |
+        The built-in SVG icon, which follows the light or dark colour scheme.
+        When the operator set `branding.favicon` this is that same file,
+        whatever its format, so that no browser shows the built-in icon of a
+        rebranded deployment.
+
+        The answer carries an `ETag`; send it back in `If-None-Match` to get a
+        304 when the image has not changed.
+      security: []
+      x-roles: public
+      responses:
+        '200':
+          description: The image. `Content-Type` names its format.
+          content:
+            image/svg+xml: {}
+            image/png: {}
+            image/x-icon: {}
+        '304':
+          description: The image has not changed since the `ETag` the request named.
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/branding/apple-touch-icon:
+    get:
+      operationId: getBrandingAppleTouchIcon
+      tags: [Branding]
+      summary: The home-screen icon
+      description: |
+        The operator's icon (`branding.apple_touch_icon`), or the built-in
+        180 px PNG. Link it as `rel="apple-touch-icon"`.
+
+        The answer carries an `ETag`; send it back in `If-None-Match` to get a
+        304 when the image has not changed.
+      security: []
+      x-roles: public
+      responses:
+        '200':
+          description: The image. `Content-Type` names its format.
+          content:
+            image/png: {}
+        '304':
+          description: The image has not changed since the `ETag` the request named.
         '500':
           $ref: '#/components/responses/InternalError'
   /api/v1/session:
@@ -1638,6 +1757,23 @@ components:
       properties:
         oidc: {type: boolean, description: Show "Sign in with SSO".}
         local: {type: boolean, description: Show the local admin form.}
+    Branding:
+      type: object
+      required: [name, logo_url]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+          description: The product name to show, for example in the page title and the top bar.
+          example: Hourglass
+        logo_url:
+          type: string
+          nullable: true
+          description: |
+            Where to load the operator's logo from, on this origin; null when
+            none is set, and the UI then draws its own built-in mark.
+          example: /api/v1/branding/logo
     LocalSignInRequest:
       type: object
       required: [username, password]

@@ -4,10 +4,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Hourglass</title>
-    <link rel="icon" href="/favicon.ico" sizes="48x48" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- The product name and icons belong to the deployment (docs/design/branding.md): the app sets
+         the title from GET /api/v1/branding, and the API serves the icons, built-in or the operator's. -->
+    <title>Loading…</title>
+    <link rel="icon" href="/api/v1/branding/favicon" sizes="48x48" />
+    <link rel="icon" href="/api/v1/branding/favicon-scalable" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/api/v1/branding/apple-touch-icon" />
   </head>
   <body>
     <div id="root"></div>

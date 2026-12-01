@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-11-24
+Last updated: 2026-12-01
 
 Status of Hourglass v1 against the spec in [SPEC.md](SPEC.md). Decisions are
 in [decisions.md](decisions.md). The task-by-task record (briefs, results,
@@ -155,6 +155,27 @@ Also: `ui/src/components/components.test.tsx` `Modal keeps Shift+Tab inside when
 - A stored `display_label_keys` value stays in the database and in `GET /api/v1/setups`, unread; it can be changed only through the API (D97(j)).
 - Filters, tokens included, are lost on reload (D97(h)).
 - The wireframes `docs/wireframes/project/Setups.dc.html` and `AdminSettings.dc.html` were not redrawn; `docs/ui-notes.md` says they are behind.
+
+## Configurable branding (owner-directed, 2026-12-01)
+
+A deployment can show its own product name, logo, tab icon and home-screen icon, set in the `branding` block of the config file or the environment (D102, design `docs/design/branding.md`). With nothing set it is Hourglass with the built-in icons, as before.
+
+| Requirement | What was built | Tests |
+|---|---|---|
+| BRAND-1 | Default name `Hourglass`, the built-in mark and the D68 icon set, now embedded in the Go binary (`internal/branding/assets/`) | Go `TestBRAND1_DefaultIsTheBuiltInSet`, `TestBRAND1_DefaultBrandingIsHourglass`, `TestBRAND1_ServerWithoutBrandingIsHourglass`; UI `BRAND-1 with no custom branding it is Hourglass and the built-in mark` |
+| BRAND-2 | `branding.name`, `logo`, `favicon`, `apple_touch_icon` and their `HOURGLASS_BRANDING_*` variables; files read and checked at start | Go `TestBRAND2_BrandingBlock`, `TestBRAND2_LoadReplacesOnlyWhatIsSet`, `TestBRAND2_LoadRefusesABadFile`, `TestBRAND2_ConfiguredBrandingIsServed`, `TestBRAND2_BadBrandingFileStopsTheStartBeforeTheDatabaseIsCreated`, `TestBRAND2_BrandingSurvivesAnUpgradeAndARestart` (the v1.1.0 database, then a restart) |
+| BRAND-3 | `GET /api/v1/branding` | Go `TestBRAND3_CustomBrandingIsServed`, the contract test |
+| BRAND-4 | The four image routes, one favicon on both tab icon routes, `ETag` revalidation, the inert content security policy | Go `TestBRAND4_ACustomFaviconFillsBothTabIconSlots`, `TestBRAND4_ImagesRevalidateAndAreInert`, the contract test |
+| BRAND-5 | The routes are public and the same for every caller | Go `TestBRAND5_BrandingIsPublicAndTheSameForEveryone`, the permissions matrix and the every-route-every-actor test |
+| BRAND-6 | The UI's name, logo and title come from the API; the static page names no product; nothing is drawn before the branding is known | UI `ui/src/shell/brand.test.tsx` (eight tests under `BRAND-6`) |
+
+Checked by hand: the bundled binary started with a name, an SVG logo and PNG icons, opened in Chrome: the tab title, the sign-in page's name and logo were the custom ones and the page did not contain the word Hourglass. `./ci.sh` passes, and `e2e/run.sh both` passes: every acceptance step in bundled and in split mode (about 12 minutes each), so the UI container's proxy carries the branding and icon routes. A local instance was also restarted and had its binary replaced twice with the branding block in place: the name, the images and their `ETag` values were the same each time.
+
+**Not finished, not verified, or left as is**
+
+- Not checked in Safari or Firefox. The tab icon in particular relies on each browser's handling of the two icon links; only Chrome was looked at, and only the page, not the tab strip.
+- A deployment that sets only some of the four settings shows a mix of its own and the built-in branding. Nothing warns about it beyond the `custom branding` log line.
+- The static page title is `Loading…` for every deployment until the app has read the branding (D102, marked REVIEW).
 
 ## Milestones
 

@@ -6,11 +6,13 @@ import { useApi } from "../hooks/useApi";
 import { POLL_INTERVAL_MS } from "../hooks/usePolling";
 import { formatMultiplier, formatPercent, formatTokens } from "../lib/format";
 import { pageRoutes } from "../routes";
+import { useBrand } from "./brand";
 import { isAdmin, useSession, useSessionState } from "./session";
 import styles from "./TopBar.module.css";
 
 /** Product name, navigation, user, balance and the lab pressure pill (docs/ui-notes.md "Shared"). */
 export function TopBar() {
+  const brand = useBrand();
   const session = useSession();
   const { signOut } = useSessionState();
   const admin = isAdmin(session);
@@ -38,7 +40,7 @@ export function TopBar() {
     <header className={styles.bar}>
       <span className={styles.brand}>
         <BrandMark />
-        Hourglass
+        {brand.name}
       </span>
       <nav className={styles.nav} aria-label="Main">
         {general.map((r) => link(r.path, r.title))}

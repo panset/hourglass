@@ -153,6 +153,132 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/branding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The product name and logo the UI shows
+         * @description Public, because the sign-in page shows it. It holds what the operator
+         *     set in the `branding` config block, or the built-in values. Nothing
+         *     else is returned.
+         *
+         */
+        get: operations["getBranding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/branding/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The logo shown beside the product name
+         * @description The operator's logo (`branding.logo`), or the built-in mark when none
+         *     is set. A UI should draw this only when `logo_url` of
+         *     `GET /api/v1/branding` is not null.
+         *
+         *     The answer carries an `ETag`; send it back in `If-None-Match` to get a
+         *     304 when the image has not changed.
+         *
+         */
+        get: operations["getBrandingLogo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/branding/favicon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The browser tab icon
+         * @description The operator's icon (`branding.favicon`), or the built-in ICO. Link it
+         *     as `rel="icon"`.
+         *
+         *     The answer carries an `ETag`; send it back in `If-None-Match` to get a
+         *     304 when the image has not changed.
+         *
+         */
+        get: operations["getBrandingFavicon"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/branding/favicon-scalable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The browser tab icon for browsers that draw vector icons
+         * @description The built-in SVG icon, which follows the light or dark colour scheme.
+         *     When the operator set `branding.favicon` this is that same file,
+         *     whatever its format, so that no browser shows the built-in icon of a
+         *     rebranded deployment.
+         *
+         *     The answer carries an `ETag`; send it back in `If-None-Match` to get a
+         *     304 when the image has not changed.
+         *
+         */
+        get: operations["getBrandingFaviconScalable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/branding/apple-touch-icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The home-screen icon
+         * @description The operator's icon (`branding.apple_touch_icon`), or the built-in
+         *     180 px PNG. Link it as `rel="apple-touch-icon"`.
+         *
+         *     The answer carries an `ETag`; send it back in `If-None-Match` to get a
+         *     304 when the image has not changed.
+         *
+         */
+        get: operations["getBrandingAppleTouchIcon"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -1018,6 +1144,20 @@ export interface components {
             oidc: boolean;
             /** @description Show the local admin form. */
             local: boolean;
+        };
+        Branding: {
+            /**
+             * @description The product name to show, for example in the page title and the top bar.
+             * @example Hourglass
+             */
+            name: string;
+            /**
+             * @description Where to load the operator's logo from, on this origin; null when
+             *     none is set, and the UI then draws its own built-in mark.
+             *
+             * @example /api/v1/branding/logo
+             */
+            logo_url: string | null;
         };
         LocalSignInRequest: {
             /** @example admin */
@@ -2349,6 +2489,146 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AuthMethods"];
                 };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getBranding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The branding. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Branding"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getBrandingLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. `Content-Type` names its format. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": unknown;
+                    "image/png": unknown;
+                    "image/jpeg": unknown;
+                    "image/webp": unknown;
+                };
+            };
+            /** @description The image has not changed since the `ETag` the request named. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getBrandingFavicon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. `Content-Type` names its format. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/x-icon": unknown;
+                    "image/png": unknown;
+                    "image/svg+xml": unknown;
+                };
+            };
+            /** @description The image has not changed since the `ETag` the request named. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getBrandingFaviconScalable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. `Content-Type` names its format. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": unknown;
+                    "image/png": unknown;
+                    "image/x-icon": unknown;
+                };
+            };
+            /** @description The image has not changed since the `ETag` the request named. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getBrandingAppleTouchIcon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. `Content-Type` names its format. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description The image has not changed since the `ETag` the request named. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             500: components["responses"]["InternalError"];
         };

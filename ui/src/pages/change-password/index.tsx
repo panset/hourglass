@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { ApiError } from "../../api/client";
 import { changePassword } from "../../api/endpoints";
 import { Alert, BrandMark, Button, Field, Input } from "../../components";
+import { useBrand } from "../../shell/brand";
 import { useSessionState } from "../../shell/session";
 
 /** Minimum length of the new local admin password (AUTH-7). */
@@ -12,6 +13,7 @@ type Errors = Partial<Record<"current_password" | "new_password" | "confirm" | "
 
 /** Shown instead of everything else while must_change_password is true. */
 export default function ChangePassword() {
+  const brand = useBrand();
   const { setSession, signOut } = useSessionState();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -45,7 +47,7 @@ export default function ChangePassword() {
     <div className="public-column">
       <div style={{ fontSize: "var(--fs-18)", fontWeight: 600 }}>
         <BrandMark />
-        Hourglass
+        {brand.name}
       </div>
       <h1>Change your password</h1>
       <p className="muted">You must choose a new password before you can continue.</p>

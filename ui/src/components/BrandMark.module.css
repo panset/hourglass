@@ -6,3 +6,14 @@
   vertical-align: -0.125em;
   flex: none;
 }
+
+/* A deployment's own logo: the mark's height, its own width (a wide logo keeps its shape). */
+.logo {
+  height: 1em;
+  width: auto;
+  max-width: 8em;
+  margin-right: 0.4em;
+  vertical-align: -0.125em;
+  flex: none;
+  object-fit: contain;
+}

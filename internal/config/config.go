@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -87,6 +89,21 @@ type TLS struct {
 	Key  string `yaml:"key"`
 }
 
+// Branding renames the product in the UI and replaces its images
+// (docs/design/branding.md). Every field is optional and an empty one keeps
+// the built-in value. Logo, Favicon and AppleTouchIcon are paths of image
+// files, read at start (internal/branding).
+type Branding struct {
+	Name           string `yaml:"name"`
+	Logo           string `yaml:"logo"`
+	Favicon        string `yaml:"favicon"`
+	AppleTouchIcon string `yaml:"apple_touch_icon"`
+}
+
+// MaxBrandingNameRunes is the longest product name accepted: it shares the
+// top bar with the navigation.
+const MaxBrandingNameRunes = 40
+
 // Config is the typed configuration.
 type Config struct {
 	Listen        string      `yaml:"listen"`
@@ -102,11 +119,12 @@ type Config struct {
 	Seed          string      `yaml:"seed"`
 	// PreapprovedUsersFile names the optional read-only list of pre-approved
 	// SSO users (docs/design/ledger-labels-onboarding.md, D4); empty is none.
-	PreapprovedUsersFile string  `yaml:"preapproved_users_file"`
-	UI                   UI      `yaml:"ui"`
-	CORS                 CORS    `yaml:"cors"`
-	Metrics              Metrics `yaml:"metrics"`
-	TLS                  TLS     `yaml:"tls"`
+	PreapprovedUsersFile string   `yaml:"preapproved_users_file"`
+	UI                   UI       `yaml:"ui"`
+	CORS                 CORS     `yaml:"cors"`
+	Metrics              Metrics  `yaml:"metrics"`
+	TLS                  TLS      `yaml:"tls"`
+	Branding             Branding `yaml:"branding"`
 }
 
 // Defaults returns the built-in defaults.
@@ -139,6 +157,7 @@ func Load(path string, getenv func(string) string) (Config, error) {
 	if err := applyEnv(&c, getenv); err != nil {
 		return Config{}, err
 	}
+	c.Branding.Name = strings.TrimSpace(c.Branding.Name)
 	if err := c.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -173,6 +192,10 @@ func applyEnv(c *Config, getenv func(string) string) error {
 	str("HOURGLASS_TLS_CERT", &c.TLS.Cert)
 	str("HOURGLASS_TLS_KEY", &c.TLS.Key)
 	str("HOURGLASS_PREAPPROVED_USERS_FILE", &c.PreapprovedUsersFile)
+	str("HOURGLASS_BRANDING_NAME", &c.Branding.Name)
+	str("HOURGLASS_BRANDING_LOGO", &c.Branding.Logo)
+	str("HOURGLASS_BRANDING_FAVICON", &c.Branding.Favicon)
+	str("HOURGLASS_BRANDING_APPLE_TOUCH_ICON", &c.Branding.AppleTouchIcon)
 	if v, ok := lookup(getenv, "HOURGLASS_UI_SERVE"); ok {
 		b, err := strconv.ParseBool(strings.TrimSpace(v))
 		if err != nil {
@@ -232,6 +255,9 @@ func (c Config) Validate() error {
 	// The files themselves are read at start (internal/servetls).
 	if (c.TLS.Cert == "") != (c.TLS.Key == "") {
 		return errors.New("config: tls.cert and tls.key must be set together (HOURGLASS_TLS_CERT and HOURGLASS_TLS_KEY)")
+	}
+	if err := c.Branding.validate(); err != nil {
+		return err
 	}
 	for i, o := range c.CORS.AllowedOrigins {
 		if err := checkOrigin(o); err != nil {
@@ -337,6 +363,23 @@ func (o OIDC) validate() error {
 	return nil
 }
 
+// validate checks the product name: one short line of printable text. The
+// image files are read at start (internal/branding).
+func (b Branding) validate() error {
+	if !utf8.ValidString(b.Name) {
+		return errors.New("config: branding.name is not valid UTF-8")
+	}
+	if n := utf8.RuneCountInString(b.Name); n > MaxBrandingNameRunes {
+		return fmt.Errorf("config: branding.name must be at most %d characters (it is %d)", MaxBrandingNameRunes, n)
+	}
+	for _, r := range b.Name {
+		if !unicode.IsPrint(r) {
+			return fmt.Errorf("config: branding.name must be one line of printable text (it contains %U)", r)
+		}
+	}
+	return nil
+}
+
 // checkOrigin accepts only scheme://host[:port] (a trailing slash is
 // tolerated): never "null", "*", a path, a query or credentials.
 func checkOrigin(o string) error {
@@ -397,6 +440,10 @@ func (c Config) Redacted() map[string]any {
 		"cors":                   map[string]any{"allowed_origins": append([]string{}, c.CORS.AllowedOrigins...)},
 		"metrics":                map[string]any{"listen": c.Metrics.Listen},
 		"tls":                    map[string]any{"cert": c.TLS.Cert, "key": c.TLS.Key}, // paths, not contents
+		"branding": map[string]any{ // a name and paths
+			"name": c.Branding.Name, "logo": c.Branding.Logo,
+			"favicon": c.Branding.Favicon, "apple_touch_icon": c.Branding.AppleTouchIcon,
+		},
 	}
 	if c.Provider != nil {
 		out["provider"] = ext(*c.Provider)

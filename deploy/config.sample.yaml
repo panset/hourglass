@@ -23,6 +23,15 @@ seed: /etc/hourglass/seed.yaml    # imported once, on the first start with no se
 # OIDC comes from the environment: HOURGLASS_OIDC_ISSUER, _CLIENT_ID,
 # _CLIENT_SECRET and _REDIRECT_URL.
 
+# Optional: run the product under your own name, logo and icons
+# (docs/deploying.md, "Branding"). Each setting is independent; one left out
+# keeps the built-in Hourglass value. The files are read at start.
+# branding:
+#   name: Northwind
+#   logo: /etc/hourglass/branding/logo.svg                          # .svg .png .jpg .webp
+#   favicon: /etc/hourglass/branding/favicon.ico                    # .ico .png .svg
+#   apple_touch_icon: /etc/hourglass/branding/apple-touch-icon.png  # 180 x 180 .png
+
 provider:
   type: vsphere
   config:

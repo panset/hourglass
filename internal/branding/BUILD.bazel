@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "branding",
+    srcs = ["branding.go"],
+    embedsrcs = [
+        "assets/apple-touch-icon.png",
+        "assets/favicon.ico",
+        "assets/favicon.svg",
+    ],
+    importpath = "github.com/panset/hourglass/internal/branding",
+    visibility = ["//:__subpackages__"],
+)
+
+go_test(
+    name = "branding_test",
+    srcs = ["branding_test.go"],
+    embed = [":branding"],
+)

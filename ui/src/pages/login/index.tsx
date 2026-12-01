@@ -5,6 +5,7 @@ import { ApiError } from "../../api/client";
 import { getAuthMethods, localSignIn } from "../../api/endpoints";
 import { Alert, BrandMark, Button, Field, Input, LinkButton } from "../../components";
 import { useApi } from "../../hooks/useApi";
+import { useBrand } from "../../shell/brand";
 import { useSessionState } from "../../shell/session";
 import styles from "./Login.module.css";
 
@@ -17,6 +18,7 @@ const OIDC_ERRORS: Record<string, string> = {
 
 /** AUTH-6: "Sign in with SSO" (only when OIDC is configured) and the local admin form. */
 export default function Login() {
+  const brand = useBrand();
   const methods = useApi(getAuthMethods);
   const { setSession } = useSessionState();
   const [params] = useSearchParams();
@@ -46,7 +48,7 @@ export default function Login() {
     <div className="public-column">
       <h1 className={styles.title}>
         <BrandMark />
-        Hourglass
+        {brand.name}
       </h1>
       <p className="muted">Sign in to see your setups and tokens.</p>
 

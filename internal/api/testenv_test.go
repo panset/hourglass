@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/panset/hourglass/internal/auth"
+	"github.com/panset/hourglass/internal/branding"
 	"github.com/panset/hourglass/internal/collector"
 	"github.com/panset/hourglass/internal/events"
 	"github.com/panset/hourglass/internal/holds"
@@ -97,6 +98,8 @@ type backendOpts struct {
 	// dbPath, when set, opens this database file as it is (a restart of the
 	// backend that wrote it).
 	dbPath string
+	// branding is the branding set to serve; nil means the built-in one.
+	branding *branding.Set
 }
 
 func newBackend(t *testing.T, o backendOpts) *backend {
@@ -171,7 +174,7 @@ func newBackend(t *testing.T, o backendOpts) *backend {
 	hs := holds.NewService(holds.Deps{Store: st, Events: b.ev, ProviderConfigured: true, Clock: b.clk, Logger: log,
 		Poll: func() holds.PollView { return b.col.LastPoll().ForHolds() }})
 	b.deps = Deps{Store: st, Auth: svc, Holds: hs, Ledger: b.led, Events: b.ev, Collector: b.col, Clock: b.clk,
-		Location: loc, Logger: log, Runtime: o.runtime, Fallback: o.fallback, Preapprovals: b.pre}
+		Location: loc, Logger: log, Runtime: o.runtime, Fallback: o.fallback, Preapprovals: b.pre, Branding: o.branding}
 	b.h = New(b.deps)
 	return b
 }

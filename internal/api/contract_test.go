@@ -595,6 +595,13 @@ func TestUI2_ContractResponsesMatchSchemas(t *testing.T) {
 		w.status(w.get(p, &w.adm), 200)
 	}
 	w.status(w.get("/api/v1/auth/methods", nil), 200)
+	// Branding (BRAND-3, BRAND-4): the JSON and each image, built-in and custom.
+	for _, b := range []*backend{w.backend, newBackend(t, backendOpts{branding: customBranding(t)})} {
+		for _, p := range []string{"/api/v1/branding", "/api/v1/branding/logo", "/api/v1/branding/favicon",
+			"/api/v1/branding/favicon-scalable", "/api/v1/branding/apple-touch-icon"} {
+			w.status(c.call(b, true, "GET", p, nil, false, ""), 200)
+		}
+	}
 	w.status(w.get("/healthz", nil), 200)
 
 	// The public sign-in calls.
@@ -831,7 +838,12 @@ func TestUI2_ContractResponsesMatchSchemas(t *testing.T) {
 // errorNotProvokable lists operations whose only documented error is the 500
 // every route can answer, which a handler without I/O cannot produce.
 var errorNotProvokable = map[string]string{
-	"getAuthMethods": "documents only 500 internal and does no I/O that can fail",
+	"getAuthMethods":             "documents only 500 internal and does no I/O that can fail",
+	"getBranding":                "documents only 500 internal and serves from memory",
+	"getBrandingLogo":            "documents only 500 internal and serves from memory",
+	"getBrandingFavicon":         "documents only 500 internal and serves from memory",
+	"getBrandingFaviconScalable": "documents only 500 internal and serves from memory",
+	"getBrandingAppleTouchIcon":  "documents only 500 internal and serves from memory",
 }
 
 func (w *world) opByID(id string) *openapi3.Operation {

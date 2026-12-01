@@ -17,6 +17,7 @@ go_library(
         "//internal/api",
         "//internal/app/runhook",
         "//internal/auth",
+        "//internal/branding",
         "//internal/collector",
         "//internal/config",
         "//internal/events",
@@ -37,6 +38,7 @@ go_test(
     name = "app_test",
     srcs = [
         "app_test.go",
+        "branding_test.go",
         "checkprovider_test.go",
         "metrics_test.go",
         "preapproved_test.go",

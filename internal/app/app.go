@@ -22,6 +22,7 @@ import (
 	"github.com/panset/hourglass/internal/api"
 	"github.com/panset/hourglass/internal/app/runhook"
 	"github.com/panset/hourglass/internal/auth"
+	"github.com/panset/hourglass/internal/branding"
 	"github.com/panset/hourglass/internal/collector"
 	"github.com/panset/hourglass/internal/config"
 	"github.com/panset/hourglass/internal/events"
@@ -172,6 +173,17 @@ func Run(ctx context.Context, opts runhook.Options) error {
 	if cfg.PreapprovedUsersFile != "" {
 		log.Info("pre-approved users file read", "file", cfg.PreapprovedUsersFile, "entries", len(preFile))
 	}
+	// The branding images are read once, here: a missing or wrong file stops
+	// the start, so a rebrand is never half applied (docs/design/branding.md).
+	brand, err := branding.Load(branding.Options{Name: cfg.Branding.Name, Logo: cfg.Branding.Logo,
+		Favicon: cfg.Branding.Favicon, AppleTouchIcon: cfg.Branding.AppleTouchIcon})
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if cfg.Branding != (config.Branding{}) {
+		log.Info("custom branding", "name", brand.Name, "custom_logo", brand.Logo.Custom,
+			"custom_favicon", brand.Favicon.Custom, "custom_apple_touch_icon", brand.AppleTouchIcon.Custom)
+	}
 	if cfg.OIDC.Issuer == "" {
 		log.Info("OIDC is not configured; only the local admin can sign in")
 	}
@@ -248,7 +260,7 @@ func Run(ctx context.Context, opts runhook.Options) error {
 	rt.ReportedPressureMaxAge, _, _ = config.ReportedMaxAge(&cfg.Pressure)
 	handler := api.New(api.Deps{
 		Store: st, Auth: authSvc, Holds: holdsSvc, Ledger: led, Events: disp, Collector: coll,
-		Clock: clock, Location: loc, Logger: log, Runtime: rt, Preapprovals: pre,
+		Clock: clock, Location: loc, Logger: log, Runtime: rt, Preapprovals: pre, Branding: brand,
 		Fallback: uiFallback(opts.UI, cfg.UI.Serve, log),
 	})
 

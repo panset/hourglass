@@ -4,6 +4,7 @@ import { Alert, Button } from "../components";
 import ChangePassword from "../pages/change-password";
 import Login from "../pages/login";
 import Unauthorized from "../pages/unauthorized";
+import { useBrand } from "./brand";
 import { Layout } from "./Layout";
 import { useState } from "react";
 import { isAdmin, useSessionState } from "./session";
@@ -47,10 +48,11 @@ export function Gate() {
 
 /** The first GET /session failed for a reason other than 401, so we do not know whether the user is signed in. */
 function SessionError({ message, retry }: { message: string; retry: () => Promise<void> }) {
+  const brand = useBrand();
   const [busy, setBusy] = useState(false);
   return (
     <div className="public-column">
-      <h1>Hourglass</h1>
+      <h1>{brand.name}</h1>
       <Alert tone="error">{message}</Alert>
       <div>
         <Button

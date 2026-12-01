@@ -48,6 +48,12 @@ var routes = []Route{
 	{"POST", "/auth/logout", AccessSession, "logout", ""},
 	{"GET", "/healthz", AccessPublic, "getHealth", ""},
 	{"GET", "/api/v1/auth/methods", AccessPublic, "getAuthMethods", ""},
+	// Branding (docs/design/branding.md): public, because the sign-in page shows it.
+	{"GET", "/api/v1/branding", AccessPublic, "getBranding", ""},
+	{"GET", "/api/v1/branding/logo", AccessPublic, "getBrandingLogo", ""},
+	{"GET", "/api/v1/branding/favicon", AccessPublic, "getBrandingFavicon", ""},
+	{"GET", "/api/v1/branding/favicon-scalable", AccessPublic, "getBrandingFaviconScalable", ""},
+	{"GET", "/api/v1/branding/apple-touch-icon", AccessPublic, "getBrandingAppleTouchIcon", ""},
 	{"GET", "/api/v1/session", AccessSession, "getSession", ""},
 	{"GET", "/api/v1/me", AccessRole, "getMe", ""},
 	{"GET", "/api/v1/me/holds", AccessRole, "listMyHolds", ""},
