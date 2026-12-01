@@ -91,13 +91,16 @@ type TLS struct {
 
 // Branding renames the product in the UI and replaces its images
 // (docs/design/branding.md). Every field is optional and an empty one keeps
-// the built-in value. Logo, Favicon and AppleTouchIcon are paths of image
-// files, read at start (internal/branding).
+// the built-in value. Logo, Favicon, AppleTouchIcon and LoginImage are paths
+// of image files, read at start (internal/branding).
 type Branding struct {
 	Name           string `yaml:"name"`
 	Logo           string `yaml:"logo"`
 	Favicon        string `yaml:"favicon"`
 	AppleTouchIcon string `yaml:"apple_touch_icon"`
+	// LoginImage is the large image beside the sign-in form
+	// (docs/design/login-page-ux.md).
+	LoginImage string `yaml:"login_image"`
 }
 
 // MaxBrandingNameRunes is the longest product name accepted: it shares the
@@ -196,6 +199,7 @@ func applyEnv(c *Config, getenv func(string) string) error {
 	str("HOURGLASS_BRANDING_LOGO", &c.Branding.Logo)
 	str("HOURGLASS_BRANDING_FAVICON", &c.Branding.Favicon)
 	str("HOURGLASS_BRANDING_APPLE_TOUCH_ICON", &c.Branding.AppleTouchIcon)
+	str("HOURGLASS_BRANDING_LOGIN_IMAGE", &c.Branding.LoginImage)
 	if v, ok := lookup(getenv, "HOURGLASS_UI_SERVE"); ok {
 		b, err := strconv.ParseBool(strings.TrimSpace(v))
 		if err != nil {
@@ -443,6 +447,7 @@ func (c Config) Redacted() map[string]any {
 		"branding": map[string]any{ // a name and paths
 			"name": c.Branding.Name, "logo": c.Branding.Logo,
 			"favicon": c.Branding.Favicon, "apple_touch_icon": c.Branding.AppleTouchIcon,
+			"login_image": c.Branding.LoginImage,
 		},
 	}
 	if c.Provider != nil {

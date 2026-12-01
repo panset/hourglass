@@ -31,6 +31,7 @@ seed: /etc/hourglass/seed.yaml    # imported once, on the first start with no se
 #   logo: /etc/hourglass/branding/logo.svg                          # .svg .png .jpg .webp
 #   favicon: /etc/hourglass/branding/favicon.ico                    # .ico .png .svg
 #   apple_touch_icon: /etc/hourglass/branding/apple-touch-icon.png  # 180 x 180 .png
+#   login_image: /etc/hourglass/branding/sign-in.svg                # large, beside the sign-in form
 
 provider:
   type: vsphere

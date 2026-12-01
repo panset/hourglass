@@ -177,6 +177,27 @@ Checked by hand: the bundled binary started with a name, an SVG logo and PNG ico
 - A deployment that sets only some of the four settings shows a mix of its own and the built-in branding. Nothing warns about it beyond the `custom branding` log line.
 - The static page title is `Loading…` for every deployment until the app has read the branding (D102, marked REVIEW).
 
+## The split sign-in page (owner-directed, 2026-12-01)
+
+The sign-in page is two columns from 960 px wide: the sign-in controls on the left, one large picture on a light grey panel on the right. A deployment sets the picture with `branding.login_image`; without it the panel shows the deployment's logo drawn large, or the built-in mark (D103). A senior UX designer wrote the specification (`docs/design/login-page-ux.md`) and did the acceptance pass on the build.
+
+| Requirement | What was built | Tests |
+|---|---|---|
+| BRAND-7 | `branding.login_image` and `HOURGLASS_BRANDING_LOGIN_IMAGE`; `GET /api/v1/branding/login-image`; `login_image_url`, `login_image_type` and `logo_type` in `GET /api/v1/branding`; a warning at start for an SVG that cannot scale; "save a photo as JPEG or WebP" on the oversize error | Go `TestBRAND7_SignInImageIsIndependentOfTheLogo`, `TestBRAND7_AnSVGThatCannotScaleIsAWarningNotAnError`, the extended `TestBRAND1_` to `TestBRAND5_` tests, `TestBRAND2_BrandingSurvivesAnUpgradeAndARestart`, the contract and permissions tests |
+| UI-24 | The right side: the sign-in image, else the logo in the mark's square, else the built-in mark; a vector fills its space and a bitmap is never enlarged; a failed image leaves the panel empty | `ui/src/pages/login/login-split.test.tsx`, eight tests under `UI-24` |
+| UI-25 | Below 960 px the operator's image is not in the page and is not downloaded; it follows the window when it is resized | the same file, three tests under `UI-25` |
+| UI-26 | One main region, one level-1 heading, the panel hidden from assistive technology, the tab order, and "Sign in as admin" primary when it is the only way in | the same file, five tests under `UI-26` |
+| AUTH-6 | Unchanged: every control, label, error and route | `login.test.tsx`, `brand.test.tsx` and `Gate.test.tsx` pass with no edit |
+
+UX acceptance: the designer measured all 36 checks of the specification's section 8 in headless Chromium against ten running instances of the bundled binary (plain, logo only as SVG and as a 64 px PNG, a wide, a tall, a square SVG and a small sign-in image, a 40-character name) at 320 to 1920 px wide, and intercepted the sign-in options call for the states a real instance could not show. All 36 pass. `./ci.sh` passes, and `e2e/run.sh both` passes every acceptance step in bundled and in split mode through the new page (about 12 minutes each).
+
+**Not finished, not verified, or left as is**
+
+- Chromium only. Firefox and Safari were not measured; the built-in mark's size uses container query units, with a fixed 320 px size as the fallback.
+- The change-password and not-authorized pages keep the centred single column; the designer recommends moving them to the split layout in a follow-up.
+- A deployment that sets a name and no logo shows the built-in mark beside its name, and large on the sign-in page, by the rule that each branding setting is independent. The designer lists it as a decision for the owner.
+- Focus rings and screen-reader output were checked through the accessibility tree and computed styles, not with a screen reader.
+
 ## Milestones
 
 | # | Milestone | Status |

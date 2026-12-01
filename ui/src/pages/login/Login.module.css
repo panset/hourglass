@@ -1,6 +1,33 @@
 /* SPDX-License-Identifier: MIT */
+/* The sign-in controls (docs/design/login-page-ux.md, section 3). The page layout is SplitPage's. */
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .title {
   font-size: var(--fs-30);
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 480px) {
+  .title {
+    font-size: var(--fs-40);
+  }
+}
+.lead {
+  margin: 0;
+  font-size: var(--fs-18);
+  color: var(--color-text);
+}
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.controls > p {
+  margin: 0;
 }
 .divider {
   display: flex;
@@ -21,6 +48,7 @@
   gap: 16px;
 }
 .note {
+  margin: 0;
   font-size: var(--fs-12);
   color: var(--color-muted);
 }

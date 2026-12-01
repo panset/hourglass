@@ -123,6 +123,7 @@ Configuration is a YAML file plus environment variables. The file comes from `-c
 | `branding.logo` | `HOURGLASS_BRANDING_LOGO` | the built-in mark | Path of the logo shown beside the name: `.svg`, `.png`, `.jpg`, `.jpeg` or `.webp` |
 | `branding.favicon` | `HOURGLASS_BRANDING_FAVICON` | the built-in icon | Path of the browser tab icon: `.ico`, `.png` or `.svg` |
 | `branding.apple_touch_icon` | `HOURGLASS_BRANDING_APPLE_TOUCH_ICON` | the built-in icon | Path of the home-screen icon: a 180 × 180 `.png` |
+| `branding.login_image` | `HOURGLASS_BRANDING_LOGIN_IMAGE` | your logo, or the built-in mark | Path of the large image beside the sign-in form: `.svg`, `.png`, `.jpg`, `.jpeg` or `.webp`. See [The sign-in image](#the-sign-in-image) |
 | none | `HOURGLASS_CONFIG` | none | Path of the config file, when `-config` is not given |
 | `provider.config.password` | `HOURGLASS_VSPHERE_PASSWORD` | none | The vSphere password, when the block has none |
 
@@ -229,7 +230,7 @@ What it does, in short:
 
 ## Branding
 
-You can run the product under your own name with your own logo and icons. Set any of the four `branding` settings and restart; leave them all out and it is Hourglass with the built-in icons.
+You can run the product under your own name with your own logo and icons. Set any of the five `branding` settings and restart; leave them all out and it is Hourglass with the built-in icons.
 
 ```yaml
 branding:
@@ -237,6 +238,7 @@ branding:
   logo: /etc/hourglass/branding/logo.svg
   favicon: /etc/hourglass/branding/favicon.ico
   apple_touch_icon: /etc/hourglass/branding/apple-touch-icon.png
+  login_image: /etc/hourglass/branding/sign-in.svg
 ```
 
 With the image, mount the files and name them in the environment (the other settings of your deployment are left out here):
@@ -259,10 +261,11 @@ The container runs as uid 65532, so the files must be readable by it.
 | `logo` | Beside the name, wherever the name is a heading | A simple mark, best as SVG. It is drawn at the height of the text (about 18 px in the top bar) and at most eight times as wide |
 | `favicon` | The browser tab | An `.ico` with 16, 32 and 48 px sizes, or a square `.png`, for the widest support. An `.svg` works only in browsers that draw vector tab icons |
 | `apple_touch_icon` | The home screen of a phone or tablet | A 180 × 180 `.png` with no transparency |
+| `login_image` | The sign-in page, to the right of the sign-in form, on screens at least 960 px wide | One large image: SVG, PNG, JPEG or WebP, at most 1 MiB. See [The sign-in image](#the-sign-in-image) |
 
 What to know:
 
-- **Each setting is independent.** Set all four for a full rebrand. A setting you leave out keeps the built-in value: `name` alone gives you your name beside the Hourglass mark and icons. At start the log line `custom branding` lists which parts are custom.
+- **Each setting is independent.** Set `name`, `logo`, `favicon` and `apple_touch_icon` for a full rebrand; `login_image` is optional on top, because your logo stands in for it. A setting you leave out keeps the built-in value: `name` alone gives you your name beside the Hourglass mark and icons. At start the log line `custom branding` lists which parts are custom.
 - **A bad file stops the start.** A file that is missing, empty, larger than 1 MiB, of a format the setting does not accept, or not what its extension says is an error at start, with the setting and the path in the message.
 - **A change needs a restart.** The files are read once. Browsers check the images on each page load, so users get the new ones without clearing anything, though a browser's own tab icon cache can lag for a while.
 - **Split mode: set it on the API container only.** The UI container gets the branding from the API through its proxy. Upgrade the API container first, then the UI container; a new UI in front of an older API shows the built-in name and no tab icon.
@@ -270,6 +273,28 @@ What to know:
 - **Rolling back to a release without branding.** A release older than this feature refuses a config file with a `branding` block, as it refuses every key it does not know. Remove the block before you roll back, or set the branding only through the `HOURGLASS_BRANDING_*` variables, which an older release ignores.
 - **Only what people see is renamed.** The binaries, the `HOURGLASS_*` variables, the session cookie, the metric names, the webhook headers `X-Hourglass-Event` and `X-Hourglass-Signature`, and the log lines keep their names, so your scripts, dashboards and webhook receivers do not change.
 - The branding is public: `GET /api/v1/branding` and the image routes under it answer without a session, because the sign-in page shows them. They hold the name and the images and nothing else.
+
+### The sign-in image
+
+`branding.login_image` (`HOURGLASS_BRANDING_LOGIN_IMAGE`) is a large picture shown to the right of the sign-in form. Without it, the sign-in page shows your `logo` there, drawn large, or the Hourglass mark when you set no logo.
+
+**Where it shows.** Only on the sign-in page, and only on screens at least 960 px wide. Phones and narrow windows do not show or download it, so do not put anything in it that people need.
+
+**How it is drawn.** On a light grey panel (`#F4F4F4`), centred, in a space that grows with the window up to 800 × 720 px and leaves at least 32 px of grey around it. The whole image is always visible: it is never cropped or stretched, only scaled down to fit. A raster image (PNG, JPEG, WebP) is never enlarged past its own size, so a small one is drawn small. An SVG is scaled to fill the space.
+
+**What to supply.**
+
+- **Shape**: anything from a square to a 3:2 landscape works best. A very wide or very tall image is drawn small in its other direction.
+- **Size**: an SVG, or a raster at least 1600 px on its longer side so it stays sharp on high-density screens.
+- **Format**: SVG for a logo or a flat illustration (it must have a `viewBox`); JPEG or WebP for a photo; PNG for flat artwork that needs transparency. A photo saved as PNG is usually over the 1 MiB limit: save it as JPEG or WebP.
+- **File size**: at most 1 MiB; under 500 KB is plenty. A larger file stops the start, like the other branding files.
+- **Background**: transparent areas show the light grey panel. A logo exported on a white background shows as a white rectangle on the grey: export it with a transparent background instead. A white or very light mark on a transparent background is invisible on this panel. There is no dark version.
+- **Margin**: nothing is cropped, so you need no safe area. If a logo looks too big, add transparent space around it in the file.
+- **No text that matters**: the image is hidden from screen readers and not shown on phones. The product name is already printed beside it.
+
+**Your logo alone.** If you set `logo` and not `login_image`, the logo is drawn in a square of up to 440 px on that panel. An SVG logo fills the square; a small PNG stays at its own size. For a large mark there, set an SVG `logo` or a `login_image`.
+
+At start, an SVG `logo` or `login_image` whose `<svg>` element has no `viewBox` is accepted with a warning in the log: a browser cannot scale it, so it is drawn at its own fixed size.
 
 ## Sign-in: OIDC
 
@@ -698,6 +723,16 @@ No migration and no configuration change. A deployment that sets nothing looks a
 - **Split mode: upgrade the API container first.** The new UI against an older API gets a 404 for the branding and image routes: it shows the built-in name and no tab icon until the API is upgraded. An older UI against the new API works unchanged.
 - **Rolling back.** If you added a `branding` block to the config file, remove it before starting an older release, which refuses a key it does not know. The `HOURGLASS_BRANDING_*` variables can stay: an older release ignores them.
 - **A custom binary** built on `pkg/hourglass` gets the same settings and routes with no code change.
+
+### Upgrading to v1.5.0 (the split sign-in page)
+
+No migration and no configuration change. The sign-in page has a new layout, and the branding gains one optional setting.
+
+- **The sign-in page is two columns on screens at least 960 px wide**: the sign-in controls on the left, one large picture on a light grey panel on the right. Narrower screens get one column and no picture. Every control, label, error and route is as before, with one change of emphasis: "Sign in as admin" is the blue button when it is the only way in.
+- **What the right side shows without any change from you**: the Hourglass mark, or your `branding.logo` drawn large if you set one. An SVG logo fills its space; a PNG, JPEG or WebP logo is drawn at its own size and not enlarged. To choose the picture, set [`branding.login_image`](#the-sign-in-image).
+- **One added public route and three added fields. Nothing is removed or renamed.** `GET /api/v1/branding/login-image`, and `login_image_url`, `login_image_type` and `logo_type` in `GET /api/v1/branding`.
+- **Split mode, either image first.** The new UI against an older API finds no sign-in image and treats a logo as a bitmap: an SVG logo is then drawn in the panel at the size its file states, or fills the space if it states none. An older UI ignores the new fields.
+- **Rolling back.** As with the other branding settings: remove `login_image` from the config file before starting an older release, or set it only through `HOURGLASS_BRANDING_LOGIN_IMAGE`, which an older release ignores.
 
 ## Data retention
 

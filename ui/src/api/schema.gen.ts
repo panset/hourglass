@@ -279,6 +279,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/branding/login-image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The large image beside the sign-in form
+         * @description The operator's image (`branding.login_image`), or the built-in mark
+         *     when none is set. A UI should draw this only when `login_image_url`
+         *     of `GET /api/v1/branding` is not null.
+         *
+         *     The answer carries an `ETag`; send it back in `If-None-Match` to get a
+         *     304 when the image has not changed.
+         *
+         */
+        get: operations["getBrandingLoginImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -1158,6 +1184,31 @@ export interface components {
              * @example /api/v1/branding/logo
              */
             logo_url: string | null;
+            /**
+             * @description Where to load the operator's large sign-in image from, on this
+             *     origin; null when none is set, and the UI then decides what to
+             *     draw beside the sign-in form. Added in v1.5.0; a client must
+             *     treat a missing field as null.
+             *
+             * @example /api/v1/branding/login-image
+             */
+            login_image_url: string | null;
+            /**
+             * @description The media type of the operator's logo; null when `logo_url` is
+             *     null. A UI uses it before the image loads: a vector image may be
+             *     drawn larger than its own size, a bitmap must not be. Added in
+             *     v1.5.0; a client must treat a missing field as a bitmap.
+             *
+             * @enum {string|null}
+             */
+            logo_type: "image/svg+xml" | "image/png" | "image/jpeg" | "image/webp" | null;
+            /**
+             * @description The media type of the operator's sign-in image; null when
+             *     `login_image_url` is null. Added in v1.5.0, read like `logo_type`.
+             *
+             * @enum {string|null}
+             */
+            login_image_type: "image/svg+xml" | "image/png" | "image/jpeg" | "image/webp" | null;
         };
         LocalSignInRequest: {
             /** @example admin */
@@ -2621,6 +2672,37 @@ export interface operations {
                 };
                 content: {
                     "image/png": unknown;
+                };
+            };
+            /** @description The image has not changed since the `ETag` the request named. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getBrandingLoginImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. `Content-Type` names its format. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": unknown;
+                    "image/png": unknown;
+                    "image/jpeg": unknown;
+                    "image/webp": unknown;
                 };
             };
             /** @description The image has not changed since the `ETag` the request named. */

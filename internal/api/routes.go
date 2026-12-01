@@ -54,6 +54,7 @@ var routes = []Route{
 	{"GET", "/api/v1/branding/favicon", AccessPublic, "getBrandingFavicon", ""},
 	{"GET", "/api/v1/branding/favicon-scalable", AccessPublic, "getBrandingFaviconScalable", ""},
 	{"GET", "/api/v1/branding/apple-touch-icon", AccessPublic, "getBrandingAppleTouchIcon", ""},
+	{"GET", "/api/v1/branding/login-image", AccessPublic, "getBrandingLoginImage", ""},
 	{"GET", "/api/v1/session", AccessSession, "getSession", ""},
 	{"GET", "/api/v1/me", AccessRole, "getMe", ""},
 	{"GET", "/api/v1/me/holds", AccessRole, "listMyHolds", ""},

@@ -322,22 +322,23 @@ func TestBRAND2_BrandingBlock(t *testing.T) {
 	if d := Defaults(); d.Branding != (Branding{}) {
 		t.Fatalf("branding is set by default: %+v", d.Branding)
 	}
-	p := writeFile(t, "branding: {name: ' Northwind ', logo: /f/logo.svg, favicon: /f/favicon.ico, apple_touch_icon: /f/touch.png}\n")
+	p := writeFile(t, "branding: {name: ' Northwind ', logo: /f/logo.svg, favicon: /f/favicon.ico, apple_touch_icon: /f/touch.png, login_image: /f/hero.webp}\n")
 	c, err := Load(p, env(nil))
-	want := Branding{Name: "Northwind", Logo: "/f/logo.svg", Favicon: "/f/favicon.ico", AppleTouchIcon: "/f/touch.png"}
+	want := Branding{Name: "Northwind", Logo: "/f/logo.svg", Favicon: "/f/favicon.ico", AppleTouchIcon: "/f/touch.png", LoginImage: "/f/hero.webp"}
 	if err != nil || c.Branding != want {
 		t.Fatalf("file: %v %+v", err, c.Branding)
 	}
 	c, err = Load(p, env(map[string]string{
 		"HOURGLASS_BRANDING_NAME": "Ridgeline", "HOURGLASS_BRANDING_LOGO": "/e/logo.png",
 		"HOURGLASS_BRANDING_FAVICON": "/e/favicon.png", "HOURGLASS_BRANDING_APPLE_TOUCH_ICON": "/e/touch.png",
+		"HOURGLASS_BRANDING_LOGIN_IMAGE": "/e/hero.jpg",
 	}))
-	want = Branding{Name: "Ridgeline", Logo: "/e/logo.png", Favicon: "/e/favicon.png", AppleTouchIcon: "/e/touch.png"}
+	want = Branding{Name: "Ridgeline", Logo: "/e/logo.png", Favicon: "/e/favicon.png", AppleTouchIcon: "/e/touch.png", LoginImage: "/e/hero.jpg"}
 	if err != nil || c.Branding != want {
 		t.Fatalf("env over file: %v %+v", err, c.Branding)
 	}
 	got := c.Redacted()["branding"].(map[string]any)
-	if got["name"] != "Ridgeline" || got["logo"] != "/e/logo.png" || got["favicon"] != "/e/favicon.png" || got["apple_touch_icon"] != "/e/touch.png" {
+	if got["name"] != "Ridgeline" || got["logo"] != "/e/logo.png" || got["favicon"] != "/e/favicon.png" || got["apple_touch_icon"] != "/e/touch.png" || got["login_image"] != "/e/hero.jpg" {
 		t.Errorf("redacted view: %v", got)
 	}
 	if _, err := Load(writeFile(t, "branding: {title: x}\n"), env(nil)); err == nil {

@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -79,15 +80,23 @@ type Set struct {
 	FaviconScalable Asset
 	// AppleTouchIcon is the home-screen icon (180 px PNG).
 	AppleTouchIcon Asset
+	// LoginImage is the large image beside the sign-in form
+	// (docs/design/login-page-ux.md). When it is not custom the UI decides
+	// what to draw there; the image here is the built-in mark.
+	LoginImage Asset
+	// Warnings are things the operator should know that do not stop the
+	// start, one sentence each; the caller logs them.
+	Warnings []string
 }
 
-// Options are the values of the `branding` config block: a name and three
+// Options are the values of the `branding` config block: a name and four
 // file paths. Every empty field keeps the built-in value.
 type Options struct {
 	Name           string
 	Logo           string
 	Favicon        string
 	AppleTouchIcon string
+	LoginImage     string
 }
 
 // Default returns the built-in branding.
@@ -98,6 +107,7 @@ func Default() *Set {
 		Favicon:         newAsset(typeICO, defaultFavicon, false),
 		FaviconScalable: newAsset(typeSVG, defaultFaviconScalable, false),
 		AppleTouchIcon:  newAsset(typePNG, defaultAppleTouchIcon, false),
+		LoginImage:      newAsset(typeSVG, defaultFaviconScalable, false),
 	}
 }
 
@@ -116,6 +126,7 @@ func Load(o Options) (*Set, error) {
 			return nil, err
 		}
 		s.Logo = a
+		s.warnIfFixedSize("branding.logo", o.Logo, a)
 	}
 	if o.Favicon != "" {
 		a, err := readAsset("branding.favicon", o.Favicon, ".ico", ".png", ".svg")
@@ -133,7 +144,37 @@ func Load(o Options) (*Set, error) {
 		}
 		s.AppleTouchIcon = a
 	}
+	if o.LoginImage != "" {
+		a, err := readAsset("branding.login_image", o.LoginImage, ".svg", ".png", ".jpg", ".jpeg", ".webp")
+		if errors.Is(err, errTooLarge) {
+			// The usual cause: a photo saved as PNG (docs/design/login-page-ux.md).
+			return nil, fmt.Errorf("%w; save a photo as JPEG or WebP", err)
+		}
+		if err != nil {
+			return nil, err
+		}
+		s.LoginImage = a
+		s.warnIfFixedSize("branding.login_image", o.LoginImage, a)
+	}
 	return s, nil
+}
+
+// errTooLarge marks a file over MaxAssetBytes.
+var errTooLarge = errors.New("the file is too large")
+
+// svgRoot matches the opening tag of the root element of an SVG file.
+var svgRoot = regexp.MustCompile(`(?s)<svg\b[^>]*>`)
+
+// warnIfFixedSize notes an SVG whose root has no viewBox: a browser cannot
+// scale it, so it is drawn at its own fixed size wherever the UI wants it
+// larger or smaller. It still works, so it is a warning and not an error.
+func (s *Set) warnIfFixedSize(setting, path string, a Asset) {
+	if a.ContentType != typeSVG {
+		return
+	}
+	if root := svgRoot.Find(a.Data); root != nil && !bytes.Contains(root, []byte("viewBox")) {
+		s.Warnings = append(s.Warnings, fmt.Sprintf("%s: %s has no viewBox on its <svg> element, so it cannot be scaled and is drawn at its own size", setting, path))
+	}
 }
 
 // readAsset reads one image file for the named setting.
@@ -159,7 +200,7 @@ func readAsset(setting, path string, exts ...string) (Asset, error) {
 	case len(data) == 0:
 		return Asset{}, fmt.Errorf("%s: %s is empty", setting, path)
 	case len(data) > MaxAssetBytes:
-		return Asset{}, fmt.Errorf("%s: %s is larger than %d bytes", setting, path, MaxAssetBytes)
+		return Asset{}, fmt.Errorf("%s: %s is larger than %d bytes: %w", setting, path, MaxAssetBytes, errTooLarge)
 	}
 	ct := byExt[ext]
 	if err := checkContent(ct, data); err != nil {

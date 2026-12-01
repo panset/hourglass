@@ -191,6 +191,7 @@ func (a *API) handlers() map[string]http.HandlerFunc {
 		"getBrandingFavicon":         a.brandAsset(func(s *branding.Set) branding.Asset { return s.Favicon }),
 		"getBrandingFaviconScalable": a.brandAsset(func(s *branding.Set) branding.Asset { return s.FaviconScalable }),
 		"getBrandingAppleTouchIcon":  a.brandAsset(func(s *branding.Set) branding.Asset { return s.AppleTouchIcon }),
+		"getBrandingLoginImage":      a.brandAsset(func(s *branding.Set) branding.Asset { return s.LoginImage }),
 		// handlers_user.go
 		"getMe":        a.getMe,
 		"listMyHolds":  a.listMyHolds,

@@ -259,7 +259,7 @@ var probeOps = map[string]bool{
 	"oidcStart": true, "oidcCallback": true, "localSignIn": true, "changeLocalPassword": true, "logout": true,
 	"getHealth": true, "getAuthMethods": true, "getSession": true,
 	"getBranding": true, "getBrandingLogo": true, "getBrandingFavicon": true,
-	"getBrandingFaviconScalable": true, "getBrandingAppleTouchIcon": true,
+	"getBrandingFaviconScalable": true, "getBrandingAppleTouchIcon": true, "getBrandingLoginImage": true,
 	"getMe": true, "listMyHolds": true, "listMyLedger": true, "getMyUsage": true, "getPressure": true,
 	"listSetups": true, "acquireSetup": true, "releaseHold": true,
 	"listAdminUsers": true, "setUserRoles": true, "rejectUser": true, "grantTokens": true, "resetBalance": true,
@@ -313,6 +313,8 @@ func (f *permFix) probe(op string, a permActor, mode probeMode) permProbe {
 		return permProbe{method: "GET", path: "/api/v1/branding/favicon-scalable"}
 	case "getBrandingAppleTouchIcon":
 		return permProbe{method: "GET", path: "/api/v1/branding/apple-touch-icon"}
+	case "getBrandingLoginImage":
+		return permProbe{method: "GET", path: "/api/v1/branding/login-image"}
 	case "getMe":
 		return permProbe{method: "GET", path: "/api/v1/me"}
 	case "listMyHolds":
@@ -655,6 +657,7 @@ var permExtraCover = map[string]string{
 	"getBrandingFavicon":         "TestBRAND5_ (BRAND-5) and the exhaustive test",
 	"getBrandingFaviconScalable": "TestBRAND5_ (BRAND-5) and the exhaustive test",
 	"getBrandingAppleTouchIcon":  "TestBRAND5_ (BRAND-5) and the exhaustive test",
+	"getBrandingLoginImage":      "TestBRAND5_ (BRAND-5) and the exhaustive test",
 	// Pre-approved SSO users (docs/design/ledger-labels-onboarding.md, D3):
 	// admin-only like every user management route.
 	"listPreapprovals":  "TestPRE5_RoutesRefusedForEveryPrincipalButAnAdmin and the exhaustive test",

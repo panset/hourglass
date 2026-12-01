@@ -367,6 +367,32 @@ paths:
           description: The image has not changed since the `ETag` the request named.
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/branding/login-image:
+    get:
+      operationId: getBrandingLoginImage
+      tags: [Branding]
+      summary: The large image beside the sign-in form
+      description: |
+        The operator's image (`branding.login_image`), or the built-in mark
+        when none is set. A UI should draw this only when `login_image_url`
+        of `GET /api/v1/branding` is not null.
+
+        The answer carries an `ETag`; send it back in `If-None-Match` to get a
+        304 when the image has not changed.
+      security: []
+      x-roles: public
+      responses:
+        '200':
+          description: The image. `Content-Type` names its format.
+          content:
+            image/svg+xml: {}
+            image/png: {}
+            image/jpeg: {}
+            image/webp: {}
+        '304':
+          description: The image has not changed since the `ETag` the request named.
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/v1/session:
     get:
       operationId: getSession
@@ -1759,7 +1785,7 @@ components:
         local: {type: boolean, description: Show the local admin form.}
     Branding:
       type: object
-      required: [name, logo_url]
+      required: [name, logo_url, logo_type, login_image_url, login_image_type]
       properties:
         name:
           type: string
@@ -1774,6 +1800,31 @@ components:
             Where to load the operator's logo from, on this origin; null when
             none is set, and the UI then draws its own built-in mark.
           example: /api/v1/branding/logo
+        login_image_url:
+          type: string
+          nullable: true
+          description: |
+            Where to load the operator's large sign-in image from, on this
+            origin; null when none is set, and the UI then decides what to
+            draw beside the sign-in form. Added in v1.5.0; a client must
+            treat a missing field as null.
+          example: /api/v1/branding/login-image
+        logo_type:
+          type: string
+          nullable: true
+          enum: [image/svg+xml, image/png, image/jpeg, image/webp, null]
+          description: |
+            The media type of the operator's logo; null when `logo_url` is
+            null. A UI uses it before the image loads: a vector image may be
+            drawn larger than its own size, a bitmap must not be. Added in
+            v1.5.0; a client must treat a missing field as a bitmap.
+        login_image_type:
+          type: string
+          nullable: true
+          enum: [image/svg+xml, image/png, image/jpeg, image/webp, null]
+          description: |
+            The media type of the operator's sign-in image; null when
+            `login_image_url` is null. Added in v1.5.0, read like `logo_type`.
     LocalSignInRequest:
       type: object
       required: [username, password]

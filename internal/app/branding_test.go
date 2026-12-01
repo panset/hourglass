@@ -25,10 +25,10 @@ const brandLogoSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8">
 func TestBRAND1_ServerWithoutBrandingIsHourglass(t *testing.T) {
 	cfg, db := writeConfig(t, "")
 	r := start(t, cfg, db)
-	if code, body := get(t, r.base+"/api/v1/branding"); code != 200 || !strings.Contains(body, `"name":"Hourglass"`) || !strings.Contains(body, `"logo_url":null`) {
+	if code, body := get(t, r.base+"/api/v1/branding"); code != 200 || !strings.Contains(body, `"name":"Hourglass"`) || !strings.Contains(body, `"logo_url":null`) || !strings.Contains(body, `"login_image_url":null`) {
 		t.Errorf("GET /api/v1/branding = %d %s", code, body)
 	}
-	for _, p := range []string{"/api/v1/branding/favicon", "/api/v1/branding/favicon-scalable", "/api/v1/branding/apple-touch-icon", "/api/v1/branding/logo"} {
+	for _, p := range []string{"/api/v1/branding/favicon", "/api/v1/branding/favicon-scalable", "/api/v1/branding/apple-touch-icon", "/api/v1/branding/logo", "/api/v1/branding/login-image"} {
 		if code, body := get(t, r.base+p); code != 200 || body == "" {
 			t.Errorf("GET %s = %d, %d bytes", p, code, len(body))
 		}
@@ -61,7 +61,7 @@ func TestBRAND2_ConfiguredBrandingIsServed(t *testing.T) {
 		t.Errorf("GET /api/v1/branding/logo = %d %s %q", resp.StatusCode, resp.Header.Get("Content-Type"), body)
 	}
 	line := r.out.logLine(t, "custom branding")
-	if line["name"] != "Northwind" || line["custom_logo"] != true || line["custom_favicon"] != false || line["custom_apple_touch_icon"] != false {
+	if line["name"] != "Northwind" || line["custom_logo"] != true || line["custom_favicon"] != false || line["custom_apple_touch_icon"] != false || line["custom_login_image"] != false {
 		t.Errorf("log line: %v", line)
 	}
 }
@@ -101,7 +101,7 @@ func brandingSeen(t *testing.T, base string) map[string]string {
 	t.Helper()
 	seen := map[string]string{}
 	for _, p := range []string{"/api/v1/branding", "/api/v1/branding/logo", "/api/v1/branding/favicon",
-		"/api/v1/branding/favicon-scalable", "/api/v1/branding/apple-touch-icon"} {
+		"/api/v1/branding/favicon-scalable", "/api/v1/branding/apple-touch-icon", "/api/v1/branding/login-image"} {
 		resp, err := http.Get(base + p)
 		if err != nil {
 			t.Fatal(err)
@@ -133,11 +133,12 @@ func TestBRAND2_BrandingSurvivesAnUpgradeAndARestart(t *testing.T) {
 		return p
 	}
 	logo, icon, touch := file("logo.svg", brandLogoSVG), file("favicon.png", brandPNGHeader), file("touch.png", brandPNGHeader+"\x00")
+	hero := file("hero.png", brandPNGHeader+"\x00\x00")
 	f, err := os.OpenFile(cfg, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprintf(f, "branding: {name: Northwind, logo: %q, favicon: %q, apple_touch_icon: %q}\n", logo, icon, touch)
+	fmt.Fprintf(f, "branding: {name: Northwind, logo: %q, favicon: %q, apple_touch_icon: %q, login_image: %q}\n", logo, icon, touch, hero)
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,8 @@ func TestBRAND2_BrandingSurvivesAnUpgradeAndARestart(t *testing.T) {
 	r := startWithClock(t, cfg, db, clock)
 	waitForFirstPoll(t, db, len(before.rows["collector_runs"]))
 	first := brandingSeen(t, r.base)
-	if got := first["/api/v1/branding"]; !strings.Contains(got, `"name":"Northwind"`) || !strings.Contains(got, `"logo_url":"/api/v1/branding/logo"`) {
+	if got := first["/api/v1/branding"]; !strings.Contains(got, `"name":"Northwind"`) || !strings.Contains(got, `"logo_url":"/api/v1/branding/logo"`) ||
+		!strings.Contains(got, `"login_image_url":"/api/v1/branding/login-image"`) {
 		t.Errorf("after the upgrade, GET /api/v1/branding = %s", got)
 	}
 	for p, want := range map[string]string{
@@ -155,6 +157,7 @@ func TestBRAND2_BrandingSurvivesAnUpgradeAndARestart(t *testing.T) {
 		"/api/v1/branding/favicon":          "image/png",
 		"/api/v1/branding/favicon-scalable": "image/png",
 		"/api/v1/branding/apple-touch-icon": "image/png",
+		"/api/v1/branding/login-image":      "image/png",
 	} {
 		if !strings.HasPrefix(first[p], want+" \"") {
 			t.Errorf("after the upgrade, %s = %.40q, want a %s with a validator", p, first[p], want)

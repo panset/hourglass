@@ -31,6 +31,15 @@
   --fs-26: 26px;
   --fs-28: 28px;
   --fs-30: 30px;
+  /* The sign-in heading (docs/design/login-page-ux.md): the largest size at which a 40-character
+     product name still fits in three lines of the 400 px sign-in block. */
+  --fs-40: 40px;
+
+  /* The picture beside the sign-in form: the largest it is ever drawn, and the largest the
+     built-in mark or a small logo is drawn there. */
+  --login-art-max-w: 800px;
+  --login-art-max-h: 720px;
+  --login-mark-max: 440px;
 
   --page-max: 1216px;
   --page-pad: 32px;

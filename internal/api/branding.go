@@ -10,8 +10,11 @@ import (
 	"github.com/panset/hourglass/internal/branding"
 )
 
-// brandingLogoPath is where a UI loads the operator's logo from.
-const brandingLogoPath = "/api/v1/branding/logo"
+// Where a UI loads the operator's logo and sign-in image from.
+const (
+	brandingLogoPath       = "/api/v1/branding/logo"
+	brandingLoginImagePath = "/api/v1/branding/login-image"
+)
 
 // brandAssetCSP keeps an image opened as a page of its own inert: an SVG can
 // carry script, and these files are served from the origin that holds the
@@ -22,15 +25,27 @@ const brandAssetCSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 type brandingResponse struct {
 	Name    string  `json:"name"`
 	LogoURL *string `json:"logo_url"` // null: no custom logo, the UI draws its own mark
+	// LoginImageURL is null when the operator set no sign-in image; the UI
+	// then decides what to draw beside the sign-in form.
+	LoginImageURL *string `json:"login_image_url"`
+	// LogoType and LoginImageType are the media types of the operator's
+	// files, null with their URL. A UI needs them before the image loads: a
+	// vector image may be scaled up, a bitmap must not be.
+	LogoType       *string `json:"logo_type"`
+	LoginImageType *string `json:"login_image_type"`
 }
 
-// getBranding is GET /api/v1/branding (BRAND-3): the product name and, when
-// the operator set one, where the logo is. Public: the sign-in page shows it.
+// getBranding is GET /api/v1/branding (BRAND-3, BRAND-7): the product name
+// and, for each the operator set, where the logo and the sign-in image are. Public: the sign-in page shows it.
 func (a *API) getBranding(w http.ResponseWriter, r *http.Request) {
 	res := brandingResponse{Name: a.d.Branding.Name}
 	if a.d.Branding.Logo.Custom {
-		u := brandingLogoPath
-		res.LogoURL = &u
+		u, ct := brandingLogoPath, a.d.Branding.Logo.ContentType
+		res.LogoURL, res.LogoType = &u, &ct
+	}
+	if a.d.Branding.LoginImage.Custom {
+		u, ct := brandingLoginImagePath, a.d.Branding.LoginImage.ContentType
+		res.LoginImageURL, res.LoginImageType = &u, &ct
 	}
 	writeJSON(w, http.StatusOK, res)
 }

@@ -7,10 +7,23 @@ export interface Brand {
   name: string;
   /** Where the operator's logo is; null means draw the built-in mark. */
   logoUrl: string | null;
+  /** Whether the logo is a vector image, which may be drawn larger than its own size. */
+  logoIsVector: boolean;
+  /** Where the operator's large sign-in image is; null when none is set. */
+  loginImageUrl: string | null;
+  loginImageIsVector: boolean;
 }
 
+const SVG = "image/svg+xml";
+
 /** The built-in branding: what a server with no `branding` block answers. */
-export const DEFAULT_BRAND: Brand = { name: "Hourglass", logoUrl: null };
+export const DEFAULT_BRAND: Brand = {
+  name: "Hourglass",
+  logoUrl: null,
+  logoIsVector: false,
+  loginImageUrl: null,
+  loginImageIsVector: false,
+};
 
 const BrandContext = createContext<Brand>(DEFAULT_BRAND);
 
@@ -25,7 +38,16 @@ export function BrandProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let live = true;
     getBranding()
-      .then((b): Brand => ({ name: b.name || DEFAULT_BRAND.name, logoUrl: b.logo_url ?? null }))
+      .then(
+        (b): Brand => ({
+          name: b.name || DEFAULT_BRAND.name,
+          logoUrl: b.logo_url ?? null,
+          // An API older than v1.5.0 sends neither the types nor the sign-in image: no image, and a bitmap.
+          logoIsVector: b.logo_type === SVG,
+          loginImageUrl: b.login_image_url ?? null,
+          loginImageIsVector: b.login_image_type === SVG,
+        }),
+      )
       .catch(() => DEFAULT_BRAND)
       .then((b) => {
         if (live) setBrand(b);

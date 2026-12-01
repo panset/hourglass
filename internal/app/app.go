@@ -176,13 +176,17 @@ func Run(ctx context.Context, opts runhook.Options) error {
 	// The branding images are read once, here: a missing or wrong file stops
 	// the start, so a rebrand is never half applied (docs/design/branding.md).
 	brand, err := branding.Load(branding.Options{Name: cfg.Branding.Name, Logo: cfg.Branding.Logo,
-		Favicon: cfg.Branding.Favicon, AppleTouchIcon: cfg.Branding.AppleTouchIcon})
+		Favicon: cfg.Branding.Favicon, AppleTouchIcon: cfg.Branding.AppleTouchIcon, LoginImage: cfg.Branding.LoginImage})
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
 	if cfg.Branding != (config.Branding{}) {
 		log.Info("custom branding", "name", brand.Name, "custom_logo", brand.Logo.Custom,
-			"custom_favicon", brand.Favicon.Custom, "custom_apple_touch_icon", brand.AppleTouchIcon.Custom)
+			"custom_favicon", brand.Favicon.Custom, "custom_apple_touch_icon", brand.AppleTouchIcon.Custom,
+			"custom_login_image", brand.LoginImage.Custom)
+	}
+	for _, w := range brand.Warnings {
+		log.Warn("branding: " + w)
 	}
 	if cfg.OIDC.Issuer == "" {
 		log.Info("OIDC is not configured; only the local admin can sign in")

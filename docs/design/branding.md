@@ -18,6 +18,7 @@ Only what a person sees in the browser is replaced. These keep their names in ev
 | BRAND-4 | `GET /api/v1/branding/logo`, `/favicon`, `/favicon-scalable` and `/apple-touch-icon` serve the image, built-in or the operator's, with its real `Content-Type`. A custom `favicon` is served on both tab icon routes. The images carry an `ETag` and `Cache-Control: no-cache`, so a browser keeps them and revalidates; this is the one exception to `no-store` under `/api/`. They are served with a content security policy that stops an image opened as a page from running script. |
 | BRAND-5 | The five routes are public and answer every caller the same way. They hold the name and the images and nothing else. |
 | BRAND-6 | The UI takes the name, the logo and the page title from `GET /api/v1/branding` and the icons from the image routes. Nothing in the static page names the product, and no page is drawn before the branding is known, so a rebranded deployment never shows the built-in name first. |
+| BRAND-7 | (v1.5.0) A fifth optional setting, `login_image`, is the large picture beside the sign-in form. `GET /api/v1/branding` gains `login_image_url`, and `logo_type` and `login_image_type`: the media type of each operator file, null with its address. `GET /api/v1/branding/login-image` serves the file like the other image routes. An SVG logo or sign-in image with no `viewBox` on its root is accepted with a warning at start. What the sign-in page draws, and where, is specified in [login-page-ux.md](login-page-ux.md). |
 
 ## Configuration
 
@@ -27,6 +28,7 @@ Only what a person sees in the browser is replaced. These keep their names in ev
 | `branding.logo` | `HOURGLASS_BRANDING_LOGO` | `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp` | The mark beside the name |
 | `branding.favicon` | `HOURGLASS_BRANDING_FAVICON` | `.ico`, `.png`, `.svg` | The browser tab icon |
 | `branding.apple_touch_icon` | `HOURGLASS_BRANDING_APPLE_TOUCH_ICON` | `.png` (180 × 180) | The icon a phone or tablet uses on its home screen |
+| `branding.login_image` | `HOURGLASS_BRANDING_LOGIN_IMAGE` | `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp` | The large picture beside the sign-in form (v1.5.0); without it the logo is drawn there, or the built-in mark |
 
 The settings are in the API server's configuration only. In split mode the UI container needs nothing: it proxies `/api/` to the API, which serves the branding.
 

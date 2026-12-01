@@ -598,7 +598,7 @@ func TestUI2_ContractResponsesMatchSchemas(t *testing.T) {
 	// Branding (BRAND-3, BRAND-4): the JSON and each image, built-in and custom.
 	for _, b := range []*backend{w.backend, newBackend(t, backendOpts{branding: customBranding(t)})} {
 		for _, p := range []string{"/api/v1/branding", "/api/v1/branding/logo", "/api/v1/branding/favicon",
-			"/api/v1/branding/favicon-scalable", "/api/v1/branding/apple-touch-icon"} {
+			"/api/v1/branding/favicon-scalable", "/api/v1/branding/apple-touch-icon", "/api/v1/branding/login-image"} {
 			w.status(c.call(b, true, "GET", p, nil, false, ""), 200)
 		}
 	}
@@ -844,6 +844,7 @@ var errorNotProvokable = map[string]string{
 	"getBrandingFavicon":         "documents only 500 internal and serves from memory",
 	"getBrandingFaviconScalable": "documents only 500 internal and serves from memory",
 	"getBrandingAppleTouchIcon":  "documents only 500 internal and serves from memory",
+	"getBrandingLoginImage":      "documents only 500 internal and serves from memory",
 }
 
 func (w *world) opByID(id string) *openapi3.Operation {
