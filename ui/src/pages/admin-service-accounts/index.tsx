@@ -314,6 +314,7 @@ export default function Page() {
                 {
                   key: "act",
                   header: "",
+                  align: "right",
                   render: (t) => (
                     <Button onClick={() => open({ kind: "revoke", account: a, token: t })} aria-label={`Revoke token ${t.id} of ${a.name}`}>
                       Revoke

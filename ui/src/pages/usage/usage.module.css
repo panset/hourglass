@@ -18,7 +18,7 @@
 .total { font-size: var(--fs-13); color: var(--color-muted); margin: 0 0 8px; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 
-.releasing { display: inline-flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.releasing { display: inline-flex; flex-direction: column; gap: 2px; align-items: flex-end; }
 
 .viewSwitch { display: flex; gap: var(--gap-control); margin: 0 0 8px; }
 .viewSwitch button[aria-pressed="true"] { font-weight: 600; border-color: var(--color-text); }

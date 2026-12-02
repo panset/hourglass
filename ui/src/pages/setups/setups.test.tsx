@@ -766,24 +766,35 @@ describe("UI-12 weight source, attributes and the acquire warning", () => {
   });
 
   it.each(["reported", "rule", "default", "override"] as const)(
-    "UI-12 the acquire dialog shows the change warning when reported_weights_enabled is true, whatever the source (%s)",
+    "UI-12 D105 the acquire dialog shows the two costs and no weight, source, attributes or change warning (%s)",
     async (source) => {
-      mountWith([priced(5, source, { tier: "gold" })], { reported_weights_enabled: true });
-      await userEvent.click(await screen.findByRole("button", { name: "Acquire src-5" }));
-      const dialog = await screen.findByRole("dialog", { name: "Acquire src-5?" });
-      expect(dialog).toHaveTextContent("Weight 1.15");
-      expect(dialog).toHaveTextContent("tier gold");
-      expect(dialog).toHaveTextContent("Cost now 2.3 tokens / h, up to 3.45 tokens / h at the highest multiplier (3×).");
-      expect(within(dialog).getByText(SENTENCE)).toBeInTheDocument();
+      for (const enabled of [true, false]) {
+        const { unmount } = mountWith([priced(5, source, { tier: "gold" })], { reported_weights_enabled: enabled });
+        await userEvent.click(await screen.findByRole("button", { name: "Acquire src-5" }));
+        const dialog = await screen.findByRole("dialog", { name: "Acquire src-5?" });
+        expect(dialog).toHaveTextContent("Cost now 2.3 tokens / h, up to 3.45 tokens / h at the highest multiplier (3×).");
+        expect(dialog).not.toHaveTextContent(/Weight|1\.15|tier gold|reported|override|automation/);
+        expect(within(dialog).queryByText(SENTENCE)).toBeNull();
+        unmount();
+      }
     },
   );
 
-  it("UI-12 the acquire dialog has no change warning when reported_weights_enabled is false", async () => {
-    mountWith([priced(5, "reported")], { reported_weights_enabled: false });
-    await userEvent.click(await screen.findByRole("button", { name: "Acquire src-5" }));
-    const dialog = await screen.findByRole("dialog", { name: "Acquire src-5?" });
-    expect(dialog).toHaveTextContent("Weight 1.15");
-    expect(within(dialog).queryByText(SENTENCE)).toBeNull();
+  it("UI-27 D105 State, Held by, Cost and the action have a stated width, Setup has none, and the action is right-aligned", async () => {
+    mountWith(setups);
+    const table = await tableEl();
+    const ths = within(table).getAllByRole("columnheader");
+    expect(ths.map((h) => h.style.width)).toEqual(["", "176px", "296px", "176px", "112px"]);
+    expect(ths[4]).toHaveClass(tableStyles.right!);
+    for (const s of setups) expect((await rowOf(s.name)).querySelectorAll("td")[4]).toHaveClass(tableStyles.right!);
+  });
+
+  it("UI-27 D105 the local admin, who can act on no row, gets no action column", async () => {
+    mockApi(routes({ "GET /api/v1/session": localAdminSession }));
+    mount();
+    const table = await tableEl();
+    expect(headersOf(table)).toEqual(["Setup", "State", "Held by", "Cost (tokens / h)"]);
+    for (const s of setups) expect((await rowOf(s.name)).querySelectorAll("td")).toHaveLength(4);
   });
 });
 

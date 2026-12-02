@@ -743,6 +743,14 @@ No migration, no configuration change and no API change. Only the UI changes, so
 - **The details panel** shows the price (cost now and up to), when charging starts, the holder of a held setup, the labels and the raw details. It no longer shows the weight, its source, the attributes, the lab pressure, the multiplier now or the sentence about reported weights.
 - **Where the weight still shows.** The acquire dialog, the "Burning now" card and the ledger on My usage, every admin page, and every API response are unchanged.
 
+### Upgrading to v1.6.1 (aligned tables)
+
+No migration, no configuration change and no API change; only the UI container differs.
+
+- **Setups.** The columns have fixed widths and no longer move when a state or a holder changes; Acquire and Release sit at the right edge of the table and every row has the same height. The local admin, who cannot acquire, has no action column.
+- **Other tables.** The action button is at the right edge on My usage, Admin Users, Pre-approved users and a service account's tokens.
+- **The acquire dialog** shows the cost now, the cost at the highest multiplier and when charging starts. It no longer shows the weight, its source, the attributes or the sentence about reported weights. From this release the weight shows to developers only in the "Burning now" card and the ledger on My usage.
+
 ## Data retention
 
 | Data | Kept |

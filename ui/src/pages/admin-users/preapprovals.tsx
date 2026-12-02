@@ -82,6 +82,7 @@ export function Preapprovals() {
             {
               key: "act",
               header: "",
+              align: "right",
               render: (p) =>
                 p.id === null ? null : (
                   <Button

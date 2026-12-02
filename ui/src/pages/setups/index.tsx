@@ -11,11 +11,10 @@ import type { Me } from "../../api/types";
 import { Alert, Badge, Button, Clip, ConfirmDialog, Field, Modal, Select, Table, useToast, type Column } from "../../components";
 import { useApi } from "../../hooks/useApi";
 import { POLL_INTERVAL_MS } from "../../hooks/usePolling";
-import { formatMultiplier, formatRate, formatTokens } from "../../lib/format";
+import { formatMultiplier, formatRate } from "../../lib/format";
 import { displayNameOf } from "../../lib/person";
 import { isAdmin, useSession } from "../../shell/session";
 import { elapsedSince, isPendingRelease, releaseHold, type Hold, type Setup, type SetupList } from "../usage/holdApi";
-import { attributesLine, PRICE_CHANGE_SENTENCE } from "../usage/weight";
 import { SelectorBox, type SelectorBoxHandle } from "./SelectorBox";
 import { SetupPanel, snapshotOf, type SetupSnapshot } from "./SetupPanel";
 import styles from "./setups.module.css";
@@ -251,12 +250,15 @@ export default function SetupsPage() {
     );
 
   // Every column is one line (`nowrap`); the cost cell's reason line has its own width and wraps (UI-20).
-  const columns: Column<Setup>[] = [
+  // State, Held by, Cost and the action have a stated width and Setup takes the rest, so no column moves when a
+  // state or a holder changes; the action is flush with the table's right edge (UI-27, D105).
+  const allColumns: Column<Setup>[] = [
     { key: "name", header: "Setup", nowrap: true, render: (s) => <strong><Clip text={s.name} max={32} /></strong> },
     {
       key: "state",
       header: "State",
       nowrap: true,
+      width: "176px",
       render: (s) =>
         s.state === "free" ? (
           <Badge tone="green">Free</Badge>
@@ -268,12 +270,14 @@ export default function SetupsPage() {
           <Badge tone="grey">Acquired · deploying</Badge>
         ),
     },
-    { key: "holder", header: "Held by", nowrap: true, render: holderCell },
-    { key: "cost", header: "Cost (tokens / h)", nowrap: true, render: costCell },
+    { key: "holder", header: "Held by", nowrap: true, width: "296px", render: holderCell },
+    { key: "cost", header: "Cost (tokens / h)", nowrap: true, width: "176px", render: costCell },
     {
       key: "action",
       header: "",
       nowrap: true,
+      align: "right",
+      width: "112px",
       render: (s) => (
         <span className={styles.actions}>
           {s.holder?.is_you ? (
@@ -303,6 +307,8 @@ export default function SetupsPage() {
       ),
     },
   ];
+  // The local admin can neither acquire nor hold: no row has an action, so the column is left out.
+  const columns = localAdmin ? allColumns.filter((c) => c.key !== "action") : allColumns;
 
   const otherError = setups.error && !selectorError ? setups.error : undefined;
   const cost = acquiring?.cost_per_hour_tokens;
@@ -407,13 +413,15 @@ export default function SetupsPage() {
         {otherError ? <Alert tone="error">{otherError.message}</Alert> : null}
         {setups.loading && !data ? <p role="status">Loading…</p> : null}
         {data ? (
-          <Table<Setup>
-            label="All setups"
-            columns={columns}
-            rows={rows}
-            rowKey={(s) => s.id}
-            emptyMessage={inForce ? "No setups match the filters." : "No setups to show."}
-          />
+          <div className={localAdmin ? undefined : styles.withActions}>
+            <Table<Setup>
+              label="All setups"
+              columns={columns}
+              rows={rows}
+              rowKey={(s) => s.id}
+              emptyMessage={inForce ? "No setups match the filters." : "No setups to show."}
+            />
+          </div>
         ) : null}
 
         <Modal
@@ -438,15 +446,9 @@ export default function SetupsPage() {
           {acquiring && cost ? (
             <>
               <p>
-                Weight {formatTokens(acquiring.weight)}
-                {acquiring.weight_source === "reported" || acquiring.weight_source === "override" ? ` (${acquiring.weight_source})` : ""}
-                . Cost now {formatRate(cost.now)} tokens / h, up to {formatRate(cost.at_peak)} tokens / h at the highest multiplier
+                Cost now {formatRate(cost.now)} tokens / h, up to {formatRate(cost.at_peak)} tokens / h at the highest multiplier
                 {data?.pricing ? ` (${formatMultiplier(data.pricing.peak_multiplier)})` : ""}.
               </p>
-              {attributesLine(acquiring.weight_attributes) ? <p>{attributesLine(acquiring.weight_attributes)}</p> : null}
-              {data?.reported_weights_enabled ? (
-                <p>{PRICE_CHANGE_SENTENCE}</p>
-              ) : null}
               {data?.metering_description ? <p>Charging starts: {data.metering_description}.</p> : null}
             </>
           ) : null}

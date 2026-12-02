@@ -299,6 +299,7 @@ export default function Page() {
               {
                 key: "act",
                 header: "",
+                align: "right",
                 render: (u) =>
                   u.is_local_admin || u.roles.length === 0 || u.balance_tokens === null ? null : (
                     <Button

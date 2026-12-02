@@ -54,7 +54,9 @@
 .tokenRemove:hover { color: var(--color-accent); }
 
 .overdrawn { color: var(--color-amber-text); font-weight: 600; }
-.actions { display: flex; gap: 8px; align-items: center; }
+.actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+/* Every row as tall as a row with a button, so rows with and without an action are the same height. */
+.withActions td { height: calc(var(--control-h) + 20px); }
 .row-disabled { opacity: 0.7; }
 /* Second line of the Held by cell: the word, not colour alone. */
 .overdrawnNote { display: block; font-size: var(--fs-12); }

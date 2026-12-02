@@ -10,6 +10,8 @@ export interface Column<T> {
   align?: "left" | "right";
   /** Keep the cell on one line (names, times); long text is cut with an ellipsis, see `Clip`. */
   nowrap?: boolean;
+  /** A CSS width for the column ("176px"). Columns without one share what is left; content that is wider still widens the column. */
+  width?: string;
 }
 
 export interface TableProps<T> {
@@ -39,7 +41,7 @@ export function Table<T>({
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c.key} scope="col" className={c.align === "right" ? styles.right : undefined}>
+              <th key={c.key} scope="col" className={c.align === "right" ? styles.right : undefined} style={c.width ? { width: c.width } : undefined}>
                 {c.header === "" ? <span className="sr-only">{actionLabel}</span> : c.header}
               </th>
             ))}

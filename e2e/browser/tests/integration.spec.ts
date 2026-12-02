@@ -295,6 +295,8 @@ async function checkPanel(p: Page, list: J, name: string, via: "escape" | "close
 
 /** The five columns of the Setups table (UI-15): no label column, whatever `display_label_keys` holds. */
 const SETUP_HEADERS = ["Setup", "State", "Held by", "Cost (tokens / h)", "Actions"];
+/** The local admin can act on no row and gets no action column (UI-27, D105). */
+const SETUP_HEADERS_LOCAL_ADMIN = SETUP_HEADERS.slice(0, 4);
 
 /**
  * Measures the Setups table as the page lays it out and checks every row's cost text against `list` (UI-16).
@@ -344,7 +346,13 @@ async function measureSetups(p: Page, list: J) {
           costTextLines: textLines(costText), // the cost text's nested spans give several client rects on one line
           costLines: lines(costBtn),
           heldLines: held ? lines(held) : 0,
-          tagged: /The price comes from|\b(reported|override)\b/.test(cells[cells.length - 2]?.textContent ?? ""),
+          tagged: /The price comes from|\b(reported|override)\b/.test(costBtn?.closest("td")?.textContent ?? ""),
+          height: Math.round(r.getBoundingClientRect().height),
+          // UI-27: how far the row's action control ends from the table's right edge, or null when the row has none.
+          actionGap: ((b) => (b ? Math.round(t.getBoundingClientRect().right - b.getBoundingClientRect().right) : null))(
+            cells.length === 5 ? cells[4]!.querySelector("button, span > span") : null,
+          ),
+          colLefts: cells.map((c) => Math.round(c.getBoundingClientRect().left)),
         };
       }),
     };
@@ -753,7 +761,7 @@ test("integration: service account, reported deployments and pressure, webhooks,
       observe("reported_weights", rw);
     });
 
-    await step("W2", "the reporter sends weights for every setup; Setups shows no tag on the row and no weight or attributes in the details panel; the acquire dialog warns", A, async () => {
+    await step("W2", "the reporter sends weights for every setup; Setups shows no tag on the row and no weight or attributes in the details panel; the acquire dialog shows only the costs", A, async () => {
       await rep.setWeights(allWeights(1.15, 0.9));
       expect(rep.last.weights).toBe(200);
       const st = await stateOf(token);
@@ -782,10 +790,12 @@ test("integration: service account, reported deployments and pressure, webhooks,
 
       await alice.getByRole("button", { name: `Acquire ${SETUP_A}` }).click();
       const dlg = alice.getByRole("dialog");
-      await expect(dlg).toContainText("Weights are reported by automation, so the price can change while the setup is held.");
-      await expect(dlg).toContainText("Weight 1.15 (reported)");
-      await expect(dlg).toContainText("memory-gb 512 · storage-gb 4000 · tier gold");
-      asserted("the acquire dialog shows the weight with its source, the attributes and the change warning");
+      await expect(dlg).not.toContainText("Weights are reported by automation");
+      await expect(dlg).toContainText(/Cost now [\d.]+ tokens \/ h, up to [\d.]+ tokens \/ h at the highest multiplier/);
+      await expect(dlg).not.toContainText("Weight");
+      await expect(dlg).not.toContainText("memory-gb");
+      await expect(dlg).not.toContainText("reported");
+      asserted("the acquire dialog shows the two costs and neither the weight, its source, the attributes nor the change warning (D105)");
       await shot(alice, "W2-dialog");
       await dlg.getByRole("button", { name: "Acquire", exact: true }).click();
       await expect(alice.getByText(`Acquired ${SETUP_A}.`)).toBeVisible();
@@ -1100,10 +1110,19 @@ test("integration: service account, reported deployments and pressure, webhooks,
         expect(list.reported_weights_enabled, who).toBe(true);
         const m = await measureSetups(p, list);
         // Not vacuous: the whole table is there, with its five columns and the rows of every kind.
-        expect(m.headers, `${who} headers`).toEqual(SETUP_HEADERS);
+        const headers = who === "admin" ? SETUP_HEADERS_LOCAL_ADMIN : SETUP_HEADERS;
+        expect(m.headers, `${who} headers`).toEqual(headers);
         expect(m.rows.length, `${who} rows`).toBe(rowsWanted);
         expect(m.rows.length, `${who} rows equal the response`).toBe((list.setups as J[]).length);
-        expect(m.rows.every((r) => r.cellCount === SETUP_HEADERS.length), `${who}: five cells in every row`).toBeTruthy();
+        expect(m.rows.every((r) => r.cellCount === headers.length), `${who}: ${headers.length} cells in every row`).toBeTruthy();
+        // UI-27 (D105): every row is the same height, every action control ends at the cell's padding (12 px from the
+        // table's edge). In this list every row has one: Release on the developer's hold, Acquire on the free rows.
+        if (who === "developer") {
+          expect(new Set(m.rows.map((r) => r.height)).size, `${who}: one row height ${JSON.stringify(m.rows.map((r) => r.height))}`).toBe(1);
+          const gaps = m.rows.map((r) => r.actionGap);
+          expect(gaps.some((g) => g !== null), `${who}: a row with an action ${JSON.stringify(gaps)}`).toBeTruthy();
+          for (const g of gaps) if (g !== null) expect(g, `${who}: action control is flush right ${JSON.stringify(gaps)}`).toBe(12);
+        }
         const long = m.rows.find((r) => r.name === LONG_NAME);
         expect(long, `${who}: the ${LONG_NAME.length}-character setup is listed`).toBeDefined();
         expect(long!.nameTitle, `${who}: its full name`).toBe(LONG_NAME);
@@ -1126,7 +1145,7 @@ test("integration: service account, reported deployments and pressure, webhooks,
           expect(r.costLines, `${who} ${r.name} cost button is one line box`).toBe(1);
           if (r.heldLines > 0) expect(r.heldLines, `${who} ${r.name} Held by first line`).toBe(1);
         }
-        asserted(`${who}: exactly the headers ${SETUP_HEADERS.join(", ")} while display_label_keys holds five keys; ${m.rows.length} rows of five cells, among them ${LONG_NAME} and a held row; no label value in the table; at 1280 px the table (${m.tableWidth} px) and the page do not scroll sideways`);
+        asserted(`${who}: exactly the headers ${headers.join(", ")} while display_label_keys holds five keys; ${m.rows.length} rows of ${headers.length} cells (rows of one height and every action control 12 px from the table's right edge for the developer; no action column for the local admin), among them ${LONG_NAME} and a held row; no label value in the table; at 1280 px the table (${m.tableWidth} px) and the page do not scroll sideways`);
         asserted(`${who}: every name, state, cost button and Held by first line is one line box; each cost cell matches now and at_peak of the response and carries no source tag, also for reported and override`);
         observe(`${who}_widths`, { table: m.tableWidth, ...m.scroller, page: m.page });
         await shot(p, `U20-setups-${who}`);

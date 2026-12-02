@@ -240,6 +240,7 @@ export default function UsagePage() {
                     {
                       key: "action",
                       header: "",
+                      align: "right",
                       render: (h) =>
                         h.release_requested_at ? (
                           <span className={styles.releasing}>

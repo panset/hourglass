@@ -522,10 +522,10 @@ test("acceptance path: sign in, approve, acquire, meter, pressure, hold limit, r
     await p.getByRole("button", { name: `Acquire ${SETUP_A}` }).click();
     const dlg = p.getByRole("dialog");
     await expect(dlg).toContainText(new RegExp(`Acquire ${SETUP_A}\\?`));
-    await expect(dlg).toContainText(/Weight 2\./);
+    await expect(dlg).not.toContainText("Weight"); // D105
     await expect(dlg).toContainText(/Cost now [\d.,]+ tokens \/ h, up to [\d.,]+ tokens \/ h at the highest multiplier \([\d.,]+×\)\./);
     observe("acquire_dialog", (await dlg.innerText()).replace(/\s+/g, " "));
-    asserted("acquire dialog shows weight 2 and a cost per hour");
+    asserted("acquire dialog shows a cost per hour and no weight");
     await dlg.getByRole("button", { name: "Acquire", exact: true }).click();
     await expect(p.getByText(`Acquired ${SETUP_A}.`)).toBeVisible();
     await expect(row).toContainText("Acquired · deploying");

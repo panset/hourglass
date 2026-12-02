@@ -20,9 +20,6 @@ export function WeightTag({ source }: { source: string | null | undefined }) {
   );
 }
 
-/** The sentence the acquire dialog shows while `reported_weights_enabled` is true (UI-12). */
-export const PRICE_CHANGE_SENTENCE = "Weights are reported by automation, so the price can change while the setup is held.";
-
 /** `memory-gb 512 · storage-gb 4000 · tier gold`, or null when there are none. Not a column and not a filter (WGT-16). */
 export function attributesLine(attrs: Record<string, string> | null | undefined): string | null {
   const parts = Object.entries(attrs ?? {}).map(([k, v]) => `${k} ${v}`);
