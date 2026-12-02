@@ -118,10 +118,9 @@ const headersOf = (table: HTMLElement) => within(table).getAllByRole("columnhead
 const costButton = (name: string) => screen.getByRole("button", { name: new RegExp(`Price details for ${name}$`) });
 /** The cost as a sighted reader sees it. */
 const costText = (name: string) => costButton(name).querySelector("[aria-hidden]")!.textContent;
-const detailsLink = (name: string) => screen.getByRole("button", { name: `Details for ${name}` });
-/** Opens the panel of a setup from its Details link and returns the dialog. */
+/** Opens the panel of a setup from its cost, the row's only way in (D104), and returns the dialog. */
 const openPanel = async (name: string) => {
-  await userEvent.click(detailsLink(name));
+  await userEvent.click(costButton(name));
   return screen.findByRole("dialog", { name: `Details: ${name}` });
 };
 const closePanel = async () => {
@@ -231,7 +230,7 @@ describe("Setups page", () => {
   it("Details opens the pretty-printed JSON, read only", async () => {
     mockApi(routes());
     mount();
-    await userEvent.click(await screen.findByRole("button", { name: "Details for setup-01" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Price details for setup-01$/ }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("Setup details JSON").textContent).toBe(JSON.stringify(setups[0]!.details, null, 2));
     expect(within(dialog).queryByRole("textbox")).toBeNull();
@@ -239,10 +238,10 @@ describe("Setups page", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("A2.7-3 A2.7-5 Details closes on a backdrop click and on the x, and focus returns to Details", async () => {
+  it("A2.7-3 A2.7-5 Details closes on a backdrop click and on the x, and focus returns to the cost", async () => {
     mockApi(routes());
     mount();
-    const opener = await screen.findByRole("button", { name: "Details for setup-01" });
+    const opener = await screen.findByRole("button", { name: /Price details for setup-01$/ });
     await userEvent.click(opener);
     await userEvent.click((await screen.findByRole("dialog")).parentElement!);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -739,40 +738,31 @@ const SOURCE_WORDS = [
 ] as const;
 
 describe("UI-12 weight source, attributes and the acquire warning", () => {
-  it("UI-12 the cost cell carries a tag for reported and override, and none for rule or default", async () => {
+  it("UI-12 D104 the cost cell carries no source tag, whatever the source", async () => {
     mountWith([priced(1, "reported"), priced(2, "override"), priced(3, "rule"), priced(4, "default")]);
-    expect(within(await rowOf("src-1")).getByText("reported")).toBeInTheDocument();
-    expect(within(await rowOf("src-2")).getByText("override")).toBeInTheDocument();
-    for (const n of ["src-1", "src-2"]) {
-      const cell = costButton(n).closest("td")!;
-      expect(within(cell).getByText(/^(reported|override)$/)).toBeInTheDocument(); // the tag is in the cost cell
-    }
-    for (const n of ["src-3", "src-4"]) {
+    for (const n of ["src-1", "src-2", "src-3", "src-4"]) {
       const row = await rowOf(n);
       for (const word of ["reported", "override", "rule", "default"]) expect(within(row).queryByText(word)).toBeNull();
+      expect(row).not.toHaveTextContent("The price comes from");
     }
   });
 
-  it("UI-12 the panel shows the weight, its source and the attributes; the row shows none of them", async () => {
+  it("UI-12 D104 neither the row nor the panel shows the weight, its source or the attributes", async () => {
     mountWith([priced(1, "reported", { "memory-gb": "512", "storage-gb": "4000", tier: "gold" }), priced(2, "rule")]);
     const row = await rowOf("src-1");
-    expect(within(row).queryByText("1.15")).toBeNull();
     expect(row).not.toHaveTextContent("1.15");
     expect(row).not.toHaveTextContent("memory-gb");
     const table = screen.getByRole("table", { name: "All setups" });
     expect(headersOf(table).some((h) => /Weight|memory|storage|tier/.test(h ?? ""))).toBe(false);
     expect(screen.queryByLabelText("memory-gb")).toBeNull(); // no filter either
 
-    // WGT-14: the weight and its source are read from the panel.
-    await userEvent.click(costButton("src-1"));
-    let dialog = await screen.findByRole("dialog", { name: "Details: src-1" });
-    expect(line(dialog, "Weight")).toHaveTextContent("1.15 · reported (sent by automation)");
-    expect(within(dialog).getByText("1.15")).toBeInTheDocument();
-    expect(line(dialog, "Attributes")).toHaveTextContent("memory-gb 512 · storage-gb 4000 · tier gold");
-    await closePanel();
-    dialog = await openPanel("src-2");
-    expect(line(dialog, "Weight")).toHaveTextContent("1.15 · rule (set by a rate rule)");
-    expect(line(dialog, "Attributes")).toBeNull();
+    for (const n of ["src-1", "src-2"]) {
+      const dialog = await openPanel(n);
+      expect(line(dialog, "Weight")).toBeNull();
+      expect(line(dialog, "Attributes")).toBeNull();
+      expect(dialog).not.toHaveTextContent(/1\.15|memory-gb|reported|sent by automation|set by a rate rule/);
+      await closePanel();
+    }
   });
 
   it.each(["reported", "rule", "default", "override"] as const)(
@@ -828,18 +818,14 @@ describe("UI-15 to UI-17, UI-20 the Setups table", () => {
     expect(costButton("cost-4")).toHaveAccessibleName("0.0 tokens per hour now, up to 6.0. Price details for cost-4");
   });
 
-  it("UI-16 the cost cell carries the source tag for reported and override, and none for rule or default", async () => {
+  it("UI-16 D104 the cost cell holds the price alone: no source tag for any source", async () => {
     mountWith([priced(1, "reported"), priced(2, "override"), priced(3, "rule"), priced(4, "default")]);
     await tableEl();
     const cell = (name: string) => costButton(name).closest("td")!;
-    expect(within(cell("src-1")).getByText("reported")).not.toHaveAttribute("title");
-    expect(within(cell("src-1")).getByText("The price comes from a reported weight.")).toHaveClass("sr-only");
-    expect(within(cell("src-2")).getByText("override")).not.toHaveAttribute("title");
-    expect(within(cell("src-2")).getByText("The price comes from a weight pinned by an admin.")).toHaveClass("sr-only");
-    // The tag is beside the button, not inside it: the button's name is the price alone.
     expect(costButton("src-1")).toHaveAccessibleName("2.3 tokens per hour now, up to 3.45. Price details for src-1");
-    for (const n of ["src-3", "src-4"]) {
+    for (const n of ["src-1", "src-2", "src-3", "src-4"]) {
       expect(cell(n)).not.toHaveTextContent(/reported|override|rule|default|The price comes from/);
+      expect(cell(n).children).toHaveLength(1); // the button
     }
   });
 
@@ -872,7 +858,7 @@ describe("UI-15 to UI-17, UI-20 the Setups table", () => {
     }
   });
 
-  it("UI-16 the tag is beside the cost and the second line holds only a not-charging reason", async () => {
+  it("UI-16 the second line of the cost cell holds only a not-charging reason", async () => {
     const waiting: Setup = {
       ...priced(1, "reported"), state: "held", held_since: "2026-11-16T10:00:00Z",
       holder: { user_id: 3, hold_id: 97, name: "Sam Lee", balance_tokens: 5, overdrawn: false, is_you: false, release_requested_at: null },
@@ -881,15 +867,13 @@ describe("UI-15 to UI-17, UI-20 the Setups table", () => {
     mountWith([waiting, priced(2, "override")]);
     await tableEl();
     const parts = (name: string) => Array.from(costButton(name).closest("td")!.children);
-    const [button, tag, note, ...more] = parts("src-1");
+    const [button, note, ...more] = parts("src-1");
     expect(button!.tagName).toBe("BUTTON");
-    expect(within(tag as HTMLElement).getByText("reported")).toBeInTheDocument();
     expect(note!.textContent).toBe("a-reason-of-one-long-word");
     expect(more).toHaveLength(0);
-    expect(parts("src-2")).toHaveLength(2); // the cost and its tag: one line
-    // The cost now is marked up apart from the rest, and the button is not the blue link.
+    expect(parts("src-2")).toHaveLength(1); // the cost alone: one line
+    // The cost now is marked up apart from the rest.
     expect(costButton("src-1").querySelector("[aria-hidden] > span")!.textContent).toBe("2.3");
-    expect(costButton("src-1").className).not.toBe(detailsLink("src-1").className);
   });
 });
 
@@ -903,13 +887,14 @@ describe("UI-18 the details panel", () => {
     ...over,
   });
 
-  it("UI-18 the panel opens from the cost cell and from Details, with focus on Price, and returns focus on close", async () => {
+  it("UI-18 D104 the panel opens from the cost cell, the row's only way in, with focus on Price, and returns focus on close", async () => {
     mountWith(setups);
     await tableEl();
-    for (const opener of [() => costButton("setup-01"), () => detailsLink("setup-01")]) {
+    expect(screen.queryByRole("button", { name: /^Details/ })).toBeNull(); // no separate Details link
+    for (const opener of [() => costButton("setup-01")]) {
       for (const close of ["Escape", "Close"] as const) {
         opener().focus();
-        await userEvent.keyboard("{Enter}"); // both are buttons: the keyboard opens them
+        await userEvent.keyboard("{Enter}"); // a button: the keyboard opens it
         const dialog = await screen.findByRole("dialog", { name: "Details: setup-01" });
         expect(within(dialog).getByRole("heading", { level: 3, name: "Price" })).toHaveFocus();
         expect(within(dialog).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Price", "Holder", "Labels", "Raw details"]);
@@ -926,7 +911,7 @@ describe("UI-18 the details panel", () => {
     expect(within(free).queryByRole("heading", { name: "Holder" })).toBeNull();
   });
 
-  it("UI-18 the panel shows weight, source, attributes, pressure and multiplier, both costs, charging, the holder, every label and the details JSON", async () => {
+  it("UI-18 D104 the panel shows both costs, charging, the holder, every label and the details JSON, and none of the working", async () => {
     const items: Setup[] = [
       ...SOURCE_WORDS.map(([source], i) => priced(i + 1, source, i === 2 ? { "memory-gb": "512" } : {})),
       held(10),
@@ -939,28 +924,22 @@ describe("UI-18 the details panel", () => {
     mountWith(items);
     await tableEl();
 
-    // One case per source word.
-    for (const [i, [, words]] of SOURCE_WORDS.entries()) {
-      const dialog = await openPanel(`src-${i + 1}`);
-      expect(line(dialog, "Weight")).toHaveTextContent(`1.15 · ${words}`);
+    // Whatever the source, the working is not shown: no weight, source, attributes, pressure or multiplier now.
+    for (const n of [1, 2, 3, 4, 15].map((i) => `src-${i}`)) {
+      const dialog = await openPanel(n);
+      for (const name of ["Weight", "Attributes", "Lab pressure", "Multiplier now"]) expect(line(dialog, name)).toBeNull();
+      expect(dialog).not.toHaveTextContent(/1\.15|memory-gb|80%|multiplier now|weight|pressure|something-new|sent by automation/i);
       await closePanel();
     }
-    let dialog = await openPanel("src-15");
-    expect(line(dialog, "Weight")).toHaveTextContent("1.15 · something-new"); // an unknown source: the word as sent
-    await closePanel();
+    let dialog: HTMLElement;
 
     // A free setup: price lines, no holder, the "Charging starts" line from metering_description.
     dialog = await openPanel("src-3");
-    expect(dialog).toHaveTextContent("Cost per hour is the setup's weight times the lab's multiplier, rounded to a thousandth of a token. The multiplier follows lab pressure.");
-    expect(dialog).not.toHaveTextContent("=");
-    expect(line(dialog, "Attributes")).toHaveTextContent("memory-gb 512");
-    expect(line(dialog, "Lab pressure")).toHaveTextContent("80%");
-    expect(line(dialog, "Multiplier now")).toHaveTextContent("2×");
     expect(line(dialog, "Cost now")!.textContent).toBe("2.3 tokens / h");
     expect(line(dialog, "Up to")!.textContent).toBe("3.45 tokens / h at the highest multiplier (3×)");
     expect(line(dialog, "Charging")!.textContent).toBe("Starts: deployed or 2 h after acquire");
-    // The answer first, then the working; the row's words, not the Settings page's.
-    expect(Array.from(dialog.querySelectorAll("dt")).map((d) => d.textContent)).toEqual(["Cost now", "Up to", "Charging", "Weight", "Attributes", "Lab pressure", "Multiplier now", "size"]);
+    // The answer and nothing of the working; the row's words, not the Settings page's.
+    expect(Array.from(dialog.querySelectorAll("dt")).map((d) => d.textContent)).toEqual(["Cost now", "Up to", "Charging", "size"]);
     expect(dialog).not.toHaveTextContent(/band/i);
     expect(within(dialog).queryByRole("heading", { name: "Holder" })).toBeNull();
     expect(line(dialog, "Held by")).toBeNull();
@@ -1010,37 +989,36 @@ describe("UI-18 the details panel", () => {
     expect(within(dialog).getByRole("heading", { name: "Raw details" }).nextElementSibling!.textContent).toBe("None.");
   });
 
-  it("UI-18 a free setup has no Charging line when metering_description is null, and pressure reads not measured yet before the first poll", async () => {
+  it("UI-18 a free setup has no Charging line when metering_description is null, and no pressure or multiplier line", async () => {
     mountWith([priced(1, "rule")], { metering_description: null, pricing: { multiplier: 0, peak_multiplier: 3, pressure: null } });
     await tableEl();
     const dialog = await openPanel("src-1");
     expect(line(dialog, "Charging")).toBeNull();
-    expect(line(dialog, "Lab pressure")!.textContent).toBe("not measured yet");
-    expect(line(dialog, "Multiplier now")!.textContent).toBe("0×");
+    expect(line(dialog, "Lab pressure")).toBeNull();
+    expect(line(dialog, "Multiplier now")).toBeNull();
+    expect(dialog).not.toHaveTextContent("not measured yet");
   });
 
-  it("UI-18 the panel shows the price-change sentence whenever reported_weights_enabled is true", async () => {
+  it("UI-18 D104 the panel never shows the price-change sentence, also when reported_weights_enabled is true", async () => {
     const items = SOURCE_WORDS.map(([source], i) => priced(i + 1, source));
     for (const enabled of [true, false]) {
       const { unmount } = mountWith(items, { reported_weights_enabled: enabled });
       await tableEl();
       for (const s of items) {
         const dialog = await openPanel(s.name);
-        expect(within(dialog).queryAllByText(SENTENCE)).toHaveLength(enabled ? 1 : 0);
+        expect(within(dialog).queryAllByText(SENTENCE)).toHaveLength(0);
         await closePanel();
       }
       unmount();
     }
   });
 
-  it("UI-18 the multiplier and pressure in the panel are those of the setups response", async () => {
+  it("UI-18 the costs and the highest multiplier in the panel are those of the setups response", async () => {
     const other = { ...pressure, raw: 0.1, smoothed: 0.11, multiplier: 7 };
     for (const answer of [other, () => errorResponse(500, "internal", "pressure is down")]) {
       const { unmount } = mountWith(setups, {}, { "GET /api/v1/pressure": answer });
       await tableEl();
       const dialog = await openPanel("setup-02");
-      expect(line(dialog, "Lab pressure")!.textContent).toBe("80%");
-      expect(line(dialog, "Multiplier now")!.textContent).toBe("2×");
       expect(line(dialog, "Cost now")!.textContent).toBe("4.0 tokens / h");
       expect(line(dialog, "Up to")!.textContent).toBe("6.0 tokens / h at the highest multiplier (3×)");
       expect(dialog).not.toHaveTextContent("7×");
@@ -1057,7 +1035,6 @@ describe("UI-18 the details panel", () => {
     await tableEl();
     await userEvent.click(costButton("setup-02"));
     const dialog = await screen.findByRole("dialog", { name: "Details: setup-02" });
-    expect(line(dialog, "Weight")).toHaveTextContent("2 · default (the default weight)");
     expect(line(dialog, "Cost now")!.textContent).toBe("4.0 tokens / h");
     expect(line(dialog, "Up to")!.textContent).toBe("6.0 tokens / h at the highest multiplier");
     expect(line(dialog, "Lab pressure")).toBeNull();
@@ -1066,12 +1043,12 @@ describe("UI-18 the details panel", () => {
     expect(line(dialog, "Balance")!.textContent).toBe("−12 tokens, overdrawn");
   });
 
-  it("UI-18 a weight that three decimals would show as 0 is printed as the API sent it", async () => {
+  it("UI-18 a cost of a thousandth of a token is printed in full", async () => {
     mountWith([{ ...priced(1, "rule"), weight: 0.0004, cost_per_hour_tokens: { now: 0.001, at_peak: 0.001 } }]);
     await tableEl();
     const dialog = await openPanel("src-1");
-    expect(line(dialog, "Weight")).toHaveTextContent("0.0004 · rule (set by a rate rule)");
     expect(line(dialog, "Cost now")!.textContent).toBe("0.001 tokens / h");
+    expect(dialog).not.toHaveTextContent("0.0004");
   });
 
   it("UI-18 the panel does not show a highest-band cost below the cost now", async () => {
@@ -1099,7 +1076,6 @@ describe("UI-18 the details panel", () => {
     const dialog = await openPanel("setup-05");
     const price = within(dialog).getByRole("heading", { name: "Price" });
     expect(price).toHaveFocus();
-    expect(line(dialog, "Multiplier now")!.textContent).toBe("2×");
     expect(line(dialog, "Cost now")!.textContent).toBe("2.0 tokens / h");
     expect(within(dialog).queryByRole("heading", { name: "Holder" })).toBeNull();
     expect(within(dialog).queryByText(NOTICE)).toBeNull();
@@ -1112,9 +1088,7 @@ describe("UI-18 the details panel", () => {
     };
     response = list({ pricing: { multiplier: 2.5, peak_multiplier: 3, pressure: 0.9 } }, setups.map((s) => (s.id === 5 ? acquired : s)));
     await refresh();
-    await waitFor(() => expect(line(dialog, "Multiplier now")!.textContent).toBe("2.5×"));
-    expect(line(dialog, "Cost now")!.textContent).toBe("2.5 tokens / h");
-    expect(line(dialog, "Lab pressure")!.textContent).toBe("90%");
+    await waitFor(() => expect(line(dialog, "Cost now")!.textContent).toBe("2.5 tokens / h"));
     expect(line(dialog, "Held by")!.textContent).toBe("Sam Lee");
     expect(line(dialog, "Charging")!.textContent).toBe("Not yet");
     expect(price).toHaveFocus();
@@ -1123,10 +1097,8 @@ describe("UI-18 the details panel", () => {
     response = list({ pricing: { multiplier: 5, peak_multiplier: 6, pressure: 0.99 }, reported_weights_enabled: true }, setups.filter((s) => s.id !== 5));
     await refresh();
     expect(await within(dialog).findByText(NOTICE)).toHaveAttribute("role", "status");
-    expect(screen.queryByRole("button", { name: "Details for setup-05" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Price details for setup-05$/ })).toBeNull();
     expect(screen.getByRole("dialog", { name: "Details: setup-05" })).toBe(dialog);
-    expect(line(dialog, "Multiplier now")!.textContent).toBe("2.5×");
-    expect(line(dialog, "Lab pressure")!.textContent).toBe("90%");
     expect(line(dialog, "Cost now")!.textContent).toBe("2.5 tokens / h");
     expect(line(dialog, "Up to")!.textContent).toBe("3.0 tokens / h at the highest multiplier (3×)");
     expect(within(dialog).queryByText(SENTENCE)).toBeNull(); // not mixed in from the newer response

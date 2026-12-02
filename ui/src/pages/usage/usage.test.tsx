@@ -140,7 +140,9 @@ describe("My usage page", () => {
     expect(screen.getByRole("img", { name: /Pressure bands: free below 50, 1x to 75, 2x to 90, 3x above 90; currently 82 percent/ })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Current holds · 1 of 2 allowed" })).toBeInTheDocument();
     const holds = await screen.findByRole("table", { name: "Current holds" });
-    expect(within(holds).getByText("size=medium")).toBeInTheDocument();
+    // D104: no Labels and no Weight column.
+    expect(within(holds).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Setup", "State", "Cost now", "Held for", "Actions"]);
+    expect(holds).not.toHaveTextContent("size=medium");
     expect(within(holds).getByText("Deployed")).toBeInTheDocument();
     expect(within(holds).getByText("2.0 tokens / h")).toBeInTheDocument();
     const bars = await screen.findAllByTestId("usage-bar");
@@ -476,7 +478,7 @@ describe("UI-13 weight source and ledger weights", () => {
   };
   const typeOf = (table: HTMLElement, setup: string) => within(within(table).getByText(new RegExp(`^${setup}`)).closest("tr")!).getAllByRole("cell")[1]!;
 
-  it("UI-13 a hold row shows its weight with a tag for reported, override and policy, and none for rule, default or null", async () => {
+  it("UI-13 D104 a hold row shows neither its weight nor a source tag, whatever the source", async () => {
     const mk = (id: number, source: Hold["weight_source"]): Hold => ({ ...hold, id, setup_name: `h-${id}`, weight: 1.4, weight_source: source });
     mockApi({
       ...okRoutes(),
@@ -484,13 +486,20 @@ describe("UI-13 weight source and ledger weights", () => {
     });
     mount();
     const table = await screen.findByRole("table", { name: "Current holds" });
-    const cell = (n: string) => within(table).getByText(n).closest("tr")!;
-    for (const [n, tag] of [["h-11", "reported"], ["h-12", "override"], ["h-13", "policy"]] as const) {
-      expect(within(cell(n)).getByText(tag)).toBeInTheDocument();
-      expect(cell(n)).toHaveTextContent("1.4");
+    const row = (n: string) => within(table).getByText(n).closest("tr")!;
+    for (const n of ["h-11", "h-12", "h-13", "h-14", "h-15", "h-16"]) {
+      expect(row(n)).not.toHaveTextContent("1.4");
+      for (const tag of ["reported", "override", "policy", "rule", "default"]) expect(within(row(n)).queryByText(tag)).toBeNull();
     }
-    for (const n of ["h-14", "h-15", "h-16"]) {
-      for (const tag of ["reported", "override", "policy", "rule", "default"]) expect(within(cell(n)).queryByText(tag)).toBeNull();
+  });
+
+  it("D104 Tokens left is shown to one decimal", async () => {
+    for (const [balance, shown] of [[142.257, "142.3"], [300, "300.0"], [-12.04, "−12.0"], [1234.56, "1,234.6"]] as const) {
+      mockApi({ ...okRoutes(), "GET /api/v1/me": { ...me, balance_tokens: balance } });
+      const { unmount } = mount();
+      const card = await screen.findByRole("region", { name: "Tokens left" });
+      await within(card).findByText(shown);
+      unmount();
     }
   });
 

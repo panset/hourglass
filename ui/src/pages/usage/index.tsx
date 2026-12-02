@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ApiError } from "../../api/client";
 import { getMe, getPressure } from "../../api/endpoints";
-import { Alert, Badge, Button, Chip, Select, Table, Time, useToast, zoneLabel } from "../../components";
+import { Alert, Badge, Button, Select, Table, Time, useToast, zoneLabel } from "../../components";
 import { useApi } from "../../hooks/useApi";
 import { POLL_INTERVAL_MS } from "../../hooks/usePolling";
 import {
@@ -30,7 +30,7 @@ import {
   type LedgerView,
 } from "./holdApi";
 import { PressureBar } from "./PressureBar";
-import { ledgerWeight, WeightTag } from "./weight";
+import { ledgerWeight } from "./weight";
 import styles from "./usage.module.css";
 
 const typeLabel = (e: LedgerEntry) => {
@@ -158,7 +158,7 @@ export default function UsagePage() {
               <section className={styles.card} aria-label="Tokens left">
                 <div className={styles.caption}>Tokens left</div>
                 <div className={styles.value}>
-                  {formatTokens(m.balance_tokens)}
+                  {formatTokens(m.balance_tokens, { fixed: 1 })}
                   {m.overdrawn ? <> <Badge tone="amber">Overdrawn</Badge></> : null}
                 </div>
                 <div className={styles.sub}>
@@ -226,31 +226,10 @@ export default function UsagePage() {
                   columns={[
                     { key: "setup", header: "Setup", render: (h) => <strong>{h.setup_name}</strong> },
                     {
-                      key: "labels",
-                      header: "Labels",
-                      render: (h) => (
-                        <span className={styles.chips}>
-                          {Object.entries(h.setup_labels).map(([k, v]) => (
-                            <Chip key={k}>{`${k}=${v}`}</Chip>
-                          ))}
-                        </span>
-                      ),
-                    },
-                    {
                       key: "state",
                       header: "State",
                       render: (h) =>
                         h.deployed ? <Badge tone="blue">Deployed</Badge> : <Badge tone="grey">Acquired · deploying</Badge>,
-                    },
-                    {
-                      key: "weight",
-                      header: "Weight",
-                      render: (h) => (
-                        <>
-                          {formatTokens(h.weight)}
-                          <WeightTag source={h.weight_source} />
-                        </>
-                      ),
                     },
                     {
                       key: "cost",

@@ -237,24 +237,16 @@ async function loadSetups(p: Page): Promise<J> {
   return list;
 }
 
-const SOURCE_WORDS: Record<string, string> = {
-  rule: "rule (set by a rate rule)",
-  default: "default (the default weight)",
-  reported: "reported (sent by automation)",
-  override: "override (pinned by an admin)",
-};
-
 /**
- * Opens the details panel of `name` from the cost cell or from Details and compares its Price, Holder and Labels
- * sections with the setups response `list` the page shows (UI-18; labels are shown here only, R3-3). Optionally takes
- * a screenshot of the viewport with it open, so the backdrop covers the page. Closes it (Escape for the cost cell,
- * Close for Details) and checks that focus is back on the opener.
+ * Opens the details panel of `name` from the cost cell, the row's only way in (D104), and compares its Price, Holder
+ * and Labels sections with the setups response `list` the page shows (UI-18; labels are shown here only, R3-3). The
+ * working of a cost (weight, source, attributes, pressure, multiplier now) must not be there. Optionally takes a
+ * screenshot of the viewport with it open, so the backdrop covers the page. Closes it (`escape` or the footer Close)
+ * and checks that focus is back on the opener.
  */
-async function checkPanel(p: Page, list: J, name: string, via: "cost" | "details", shotLabel?: string): Promise<Record<string, string>> {
-  const opener =
-    via === "cost"
-      ? p.getByRole("button", { name: new RegExp(`Price details for ${esc(name)}$`) })
-      : p.getByRole("button", { name: `Details for ${name}`, exact: true });
+async function checkPanel(p: Page, list: J, name: string, via: "escape" | "close", shotLabel?: string): Promise<Record<string, string>> {
+  await expect(p.getByRole("button", { name: `Details for ${name}`, exact: true })).toHaveCount(0);
+  const opener = p.getByRole("button", { name: new RegExp(`Price details for ${esc(name)}$`) });
   await opener.click();
   const dlg = p.getByRole("dialog", { name: `Details: ${name}` });
   await expect(dlg).toBeVisible();
@@ -270,11 +262,7 @@ async function checkPanel(p: Page, list: J, name: string, via: "cost" | "details
   );
   const pricing = list.pricing as J;
   const cost = s.cost_per_hour_tokens as J;
-  near(num(lines["Weight"]!), s.weight, `${where} weight`);
-  expect(lines["Weight"], where).toContain(SOURCE_WORDS[s.weight_source] ?? s.weight_source);
-  near(num(lines["Multiplier now"]!), pricing.multiplier, `${where} multiplier`, 0.006);
-  if (pricing.pressure === null) expect(lines["Lab pressure"]).toBe("not measured yet");
-  else expect(lines["Lab pressure"], `${where} pressure`).toBe(`${Math.round(pricing.pressure * 100)}%`);
+  for (const gone of ["Weight", "Attributes", "Lab pressure", "Multiplier now"]) expect(lines[gone], `${where} has no ${gone} line`).toBeUndefined();
   expect(lines["Cost now"], where).toMatch(/^[\d.,]+ tokens \/ h$/);
   near(num(lines["Cost now"]!), cost.now, `${where} cost now`);
   if (cost.now > cost.at_peak) {
@@ -291,13 +279,14 @@ async function checkPanel(p: Page, list: J, name: string, via: "cost" | "details
   expect(labelKeys, `${where} label keys`).toEqual(Object.keys(labels).sort());
   expect(labelKeys.length, `${where} has labels`).toBeGreaterThan(0);
   for (const [k, v] of Object.entries(labels)) expect(lines[k], `${where} label ${k}`).toBe(v === "" ? "(empty)" : v);
-  if (list.reported_weights_enabled) await expect(dlg).toContainText("Weights are reported by automation, so the price can change while the setup is held.");
+  await expect(dlg).not.toContainText("Weights are reported by automation");
+  await expect(dlg).not.toContainText("Cost per hour is the setup's weight");
   if (s.holder) expect(lines["Held by"], where).toBe(s.holder.is_you ? "You" : s.holder.name);
   const noDetails = s.details === null || s.details === undefined || (typeof s.details === "object" && Object.keys(s.details).length === 0);
   if (noDetails) await expect(dlg.getByLabel("Setup details JSON")).toHaveCount(0);
   else await expect(dlg.getByLabel("Setup details JSON")).toBeVisible();
   if (shotLabel) await shot(p, shotLabel, { viewport: true });
-  if (via === "cost") await p.keyboard.press("Escape");
+  if (via === "escape") await p.keyboard.press("Escape");
   else await dlg.getByRole("button", { name: "Close", exact: true }).last().click();
   await expect(dlg).toHaveCount(0);
   await expect(opener).toBeFocused();
@@ -355,7 +344,7 @@ async function measureSetups(p: Page, list: J) {
           costTextLines: textLines(costText), // the cost text's nested spans give several client rects on one line
           costLines: lines(costBtn),
           heldLines: held ? lines(held) : 0,
-          tagged: (cells[cells.length - 2]?.textContent ?? "").includes("The price comes from"),
+          tagged: /The price comes from|\b(reported|override)\b/.test(cells[cells.length - 2]?.textContent ?? ""),
         };
       }),
     };
@@ -373,7 +362,7 @@ async function measureSetups(p: Page, list: J) {
       expect(r.cost, `${r.name} cost cell (now ${now} >= at_peak ${peak})`).toMatch(/^[\d.,]+$/);
       near(num(r.cost), now, `${r.name} cost now`);
     }
-    expect(r.tagged, `${r.name} source tag (weight_source ${s!.weight_source})`).toBe(s!.weight_source === "reported" || s!.weight_source === "override");
+    expect(r.tagged, `${r.name} has no source tag (weight_source ${s!.weight_source})`).toBe(false);
   }
   return m;
 }
@@ -764,7 +753,7 @@ test("integration: service account, reported deployments and pressure, webhooks,
       observe("reported_weights", rw);
     });
 
-    await step("W2", "the reporter sends weights for every setup; Setups shows the tag on the row and weight and attributes in the details panel before acquire; the dialog warns", A, async () => {
+    await step("W2", "the reporter sends weights for every setup; Setups shows no tag on the row and no weight or attributes in the details panel; the acquire dialog warns", A, async () => {
       await rep.setWeights(allWeights(1.15, 0.9));
       expect(rep.last.weights).toBe(200);
       const st = await stateOf(token);
@@ -777,16 +766,19 @@ test("integration: service account, reported deployments and pressure, webhooks,
       await nav(alice, "Setups");
       await alice.reload(); // the page was loaded before the report; a screen shows what it fetched
       const row = alice.getByRole("table", { name: "All setups" }).getByRole("row", { name: new RegExp(SETUP_A) });
-      await expect(row.getByText("reported", { exact: true })).toBeVisible();
+      await expect(row.getByText("reported", { exact: true })).toHaveCount(0);
       await expect(row).toContainText("Free");
-      // The weight and the attributes are in the details panel, opened from the cost cell (UI-12 as amended, WGT-14).
+      // D104: neither the row nor the details panel shows the weight, its source or the attributes.
       await row.getByRole("button", { name: new RegExp(`Price details for ${SETUP_A}$`) }).click();
       const panel = alice.getByRole("dialog", { name: `Details: ${SETUP_A}` });
-      await expect(ddOf(panel, "Weight")).toHaveText("1.15 · reported (sent by automation)");
-      await expect(ddOf(panel, "Attributes")).toHaveText("memory-gb 512 · storage-gb 4000 · tier gold");
+      await expect(ddOf(panel, "Cost now")).toContainText("tokens / h");
+      await expect(ddOf(panel, "Weight")).toHaveCount(0);
+      await expect(ddOf(panel, "Attributes")).toHaveCount(0);
+      await expect(panel).not.toContainText("memory-gb");
+      await expect(panel).not.toContainText("reported");
       await panel.getByRole("button", { name: "Close", exact: true }).last().click();
       await expect(panel).toHaveCount(0);
-      asserted("before any acquire the Setups row shows lab-03's reported tag; its details panel shows the weight 1.15 with its source and the attributes line");
+      asserted("before any acquire the Setups row of lab-03 shows no source tag; its details panel shows the cost and neither the weight, its source nor the attributes");
 
       await alice.getByRole("button", { name: `Acquire ${SETUP_A}` }).click();
       const dlg = alice.getByRole("dialog");
@@ -816,10 +808,10 @@ test("integration: service account, reported deployments and pressure, webhooks,
       expect(hold).toMatchObject({ weight: 1.15, weight_source: "reported", weight_attributes: attrs03 });
       await nav(alice, "My usage");
       const hrow = alice.getByRole("table", { name: "Current holds" }).getByRole("row", { name: new RegExp(SETUP_A) });
-      await expect(hrow).toContainText("1.15");
-      await expect(hrow.getByText("reported", { exact: true })).toBeVisible();
+      await expect(hrow).not.toContainText("1.15"); // D104: no Weight column
+      await expect(hrow.getByText("reported", { exact: true })).toHaveCount(0);
       await expect(alice.getByText(/weight 1\.15 \(reported\)/).first()).toBeVisible();
-      asserted("My usage shows the hold at 1.15 with the reported tag, and the ledger debit as 'weight 1.15 (reported)'");
+      asserted("My usage shows the hold with no weight and no tag, and the ledger debit as 'weight 1.15 (reported)'");
 
       await rep.setWeights(allWeights(1.4, 0.9));
       const hold2 = (await myHolds(alice, "active")).find((x) => x.id === w3HoldId)!;
@@ -1116,7 +1108,8 @@ test("integration: service account, reported deployments and pressure, webhooks,
         expect(long, `${who}: the ${LONG_NAME.length}-character setup is listed`).toBeDefined();
         expect(long!.nameTitle, `${who}: its full name`).toBe(LONG_NAME);
         expect(m.rows.filter((r) => r.heldLines > 0).length, `${who}: a held row`).toBeGreaterThanOrEqual(1);
-        expect(m.rows.some((r) => r.tagged), `${who}: a row with a source tag`).toBeTruthy();
+        expect((list.setups as J[]).some((x) => x.weight_source === "reported") && (list.setups as J[]).some((x) => x.weight_source === "override"), `${who}: reported and override setups are listed`).toBeTruthy();
+        expect(m.rows.some((r) => r.tagged), `${who}: no row has a source tag`).toBeFalsy();
         if (who === "admin") expect(m.rows.map((r) => r.name)).toContain("lab-06");
         else expect(m.rows.map((r) => r.name)).not.toContain("lab-06");
         // No label value is in any row (R3-3).
@@ -1133,14 +1126,14 @@ test("integration: service account, reported deployments and pressure, webhooks,
           expect(r.costLines, `${who} ${r.name} cost button is one line box`).toBe(1);
           if (r.heldLines > 0) expect(r.heldLines, `${who} ${r.name} Held by first line`).toBe(1);
         }
-        asserted(`${who}: exactly the headers ${SETUP_HEADERS.join(", ")} while display_label_keys holds five keys; ${m.rows.length} rows of five cells, among them ${LONG_NAME}, a held row and a tagged row; no label value in the table; at 1280 px the table (${m.tableWidth} px) and the page do not scroll sideways`);
-        asserted(`${who}: every name, state, cost button and Held by first line is one line box; each cost cell matches now and at_peak of the response and carries a tag exactly for reported and override`);
+        asserted(`${who}: exactly the headers ${SETUP_HEADERS.join(", ")} while display_label_keys holds five keys; ${m.rows.length} rows of five cells, among them ${LONG_NAME} and a held row; no label value in the table; at 1280 px the table (${m.tableWidth} px) and the page do not scroll sideways`);
+        asserted(`${who}: every name, state, cost button and Held by first line is one line box; each cost cell matches now and at_peak of the response and carries no source tag, also for reported and override`);
         observe(`${who}_widths`, { table: m.tableWidth, ...m.scroller, page: m.page });
         await shot(p, `U20-setups-${who}`);
-        // The panel from either opener, compared with the response the page shows (UI-18): every label is there.
-        await checkPanel(p, list, HELD, "cost");
-        await checkPanel(p, list, "lab-05", "details");
-        asserted(`${who}: the panel opens from the cost cell (${HELD}) and from Details (lab-05) with focus on Price; sections Price, Holder (held only), Labels, Raw details; weight, source, pressure, multiplier, both costs and every label equal GET /api/v1/setups as the page received it; focus returns to the opener`);
+        // The panel, compared with the response the page shows (UI-18): every label is there, the working is not (D104).
+        await checkPanel(p, list, HELD, "escape");
+        await checkPanel(p, list, "lab-05", "close");
+        asserted(`${who}: there is no Details link; the panel opens from the cost cell (${HELD}, lab-05) with focus on Price; sections Price, Holder (held only), Labels, Raw details; both costs and every label equal GET /api/v1/setups as the page received it; no weight, source, attributes, pressure or multiplier-now line; focus returns to the cost`);
       }
     });
 
@@ -1353,7 +1346,7 @@ test("integration: service account, reported deployments and pressure, webhooks,
       }
     });
 
-    await step("S1", "the lab at 0x: base multiplier 0 and a third band; after the next poll the rows read 0.0 now and the panel 0x", A, async () => {
+    await step("S1", "the lab at 0x: base multiplier 0 and a third band; after the next poll the rows and the panel read 0.0 now", A, async () => {
       const keysBefore = (await storedSettings()).display_label_keys;
       await nav(admin, "Settings");
       await admin.getByLabel("Base multiplier", { exact: true }).fill("0");
@@ -1389,16 +1382,15 @@ test("integration: service account, reported deployments and pressure, webhooks,
       observe("costs_0x", m.rows.map((r) => `${r.name}: ${r.cost}`));
       observe("pricing_0x", list.pricing);
       await shot(alice, "S1-setups-0x");
-      const lines = await checkPanel(alice, list, HELD, "cost", "S1-panel-0x");
-      expect(lines["Multiplier now"]).toBe("0×");
+      const lines = await checkPanel(alice, list, HELD, "escape", "S1-panel-0x");
       expect(lines["Cost now"]).toBe("0.0 tokens / h");
       expect(lines["Up to"]).toMatch(/\(3×\)$/);
       expect(lines["Charging"]).toMatch(/^Since /);
-      asserted(`the panel of ${HELD} shows Multiplier now 0×, Cost now 0.0 tokens / h, Up to at the highest multiplier (3×), Charging Since, and every label`);
+      asserted(`the panel of ${HELD} shows Cost now 0.0 tokens / h, Up to at the highest multiplier (3×), Charging Since, and every label`);
       observe("panel_0x", lines);
     });
 
-    await step("S2", "a higher band: the reporter sends 0.95; after a poll the smoothed pressure is in the 2x band and the panel shows 2x", A, async () => {
+    await step("S2", "a higher band: the reporter sends 0.95; after a poll the smoothed pressure is in the 2x band and the panel follows", A, async () => {
       await rep.report([HELD], 0.95);
       let pricing: J = {};
       await expect
@@ -1420,9 +1412,9 @@ test("integration: service account, reported deployments and pressure, webhooks,
       observe("costs_2x", m.rows.map((r) => `${r.name}: ${r.cost}`));
       observe("pricing_2x", list.pricing);
       await shot(alice, "S2-setups-2x");
-      const lines = await checkPanel(alice, list, HELD, "cost", "S2-panel-2x");
-      expect(lines["Multiplier now"]).toBe("2×");
-      asserted(`the panel of ${HELD} shows Multiplier now 2×, the lab pressure, both costs and the 3x highest multiplier of the same response`);
+      const lines = await checkPanel(alice, list, HELD, "escape", "S2-panel-2x");
+      expect(num(lines["Cost now"]!)).toBeGreaterThan(0);
+      asserted(`the panel of ${HELD} shows both costs and the 3x highest multiplier of the same response`);
       observe("panel_2x", lines);
     });
 

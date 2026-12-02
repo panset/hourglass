@@ -734,6 +734,15 @@ No migration and no configuration change. The sign-in page has a new layout, and
 - **Split mode, either image first.** The new UI against an older API finds no sign-in image and treats a logo as a bitmap: an SVG logo is then drawn in the panel at the size its file states, or fills the space if it states none. An older UI ignores the new fields.
 - **Rolling back.** As with the other branding settings: remove `login_image` from the config file before starting an older release, or set it only through `HOURGLASS_BRANDING_LOGIN_IMAGE`, which an older release ignores.
 
+### Upgrading to v1.6.0 (pages show the price, not its working)
+
+No migration, no configuration change and no API change. Only the UI changes, so in split mode only the UI container differs and either image can go first.
+
+- **My usage.** The Current holds table has no Labels and no Weight column, and "Tokens left" always shows one decimal (`142.3`, `300.0`).
+- **Setups.** The cost cell has no `reported` or `override` tag, and the row has no "Details" link: the cost itself opens the details panel.
+- **The details panel** shows the price (cost now and up to), when charging starts, the holder of a held setup, the labels and the raw details. It no longer shows the weight, its source, the attributes, the lab pressure, the multiplier now or the sentence about reported weights.
+- **Where the weight still shows.** The acquire dialog, the "Burning now" card and the ledger on My usage, every admin page, and every API response are unchanged.
+
 ## Data retention
 
 | Data | Kept |

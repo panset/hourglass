@@ -66,8 +66,6 @@
 .costNow { font-weight: 600; }
 .costMax { color: var(--color-muted); }
 .costButton:hover .costMax { color: inherit; }
-/* The source tag, on the cost's own line. */
-.costTag { margin-left: 8px; }
 /* Second line of the cost cell, only for a hold that is not charging yet: the policy's reason. The cell is nowrap; this line has a stated width and wraps, also inside a word. */
 .costNote { display: block; width: 12em; white-space: normal; overflow-wrap: anywhere; font-size: var(--fs-12); color: var(--color-muted); }
 .linkButton { background: none; border: 0; padding: 0; font: inherit; color: var(--color-accent); text-decoration: underline; cursor: pointer; }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Setups (`/setups`): every setup with its state, holder and cost, acquire (HOLD-1) and release (HOLD-2).
-// The row leads with cost; weight, source, the holder's balance and every label are in the details panel (UI-15 to UI-18).
+// The row leads with cost, which opens the details panel: the two costs, every label and the raw details (UI-15 to UI-18).
 // Every number shown is an API field (UI-1); the one count the page makes is of the rows it draws. Labels are filtered
 // through the API by the selector, which the box completes from `label_index` (UI-21); the State filter and the
 // exact-match tokens of label values that have no selector term (UI-22) are applied in the browser over the fetched list.
@@ -15,7 +15,7 @@ import { formatMultiplier, formatRate, formatTokens } from "../../lib/format";
 import { displayNameOf } from "../../lib/person";
 import { isAdmin, useSession } from "../../shell/session";
 import { elapsedSince, isPendingRelease, releaseHold, type Hold, type Setup, type SetupList } from "../usage/holdApi";
-import { attributesLine, PRICE_CHANGE_SENTENCE, PriceSourceTag } from "../usage/weight";
+import { attributesLine, PRICE_CHANGE_SENTENCE } from "../usage/weight";
 import { SelectorBox, type SelectorBoxHandle } from "./SelectorBox";
 import { SetupPanel, snapshotOf, type SetupSnapshot } from "./SetupPanel";
 import styles from "./setups.module.css";
@@ -208,7 +208,7 @@ export default function SetupsPage() {
     }
   };
 
-  // Line 1: the cost now and at the highest band, as a button that opens the panel, and beside it the source tag.
+  // Line 1: the cost now and at the highest band, as a button that opens the panel. It is the row's only way in.
   // The cost is a number first: text colour, the cost now in bold, a dotted underline as the sign that it opens
   // something. The two API costs are compared, never combined: one value when `now` is not below `at_peak` (one
   // band, weight 0, a band edit before the next poll). Line 2, only for a hold that is not metering: the policy's reason.
@@ -216,7 +216,6 @@ export default function SetupsPage() {
     const { now, at_peak: atPeak } = s.cost_per_hour_tokens;
     const range = now < atPeak;
     const reason = s.state === "held" && s.metering && !s.metering.active ? s.metering.reason : null;
-    const tagged = s.weight_source === "reported" || s.weight_source === "override";
     return (
       <>
         <button type="button" className={styles.costButton} data-cost="" onClick={() => setDetailsId(s.id)}>
@@ -234,11 +233,6 @@ export default function SetupsPage() {
             Price details for {s.name}
           </span>
         </button>
-        {tagged ? (
-          <span className={styles.costTag}>
-            <PriceSourceTag source={s.weight_source} />
-          </span>
-        ) : null}
         {reason ? <span className={styles.costNote}>{reason}</span> : null}
       </>
     );
@@ -282,9 +276,6 @@ export default function SetupsPage() {
       nowrap: true,
       render: (s) => (
         <span className={styles.actions}>
-          <button type="button" className={styles.linkButton} onClick={() => setDetailsId(s.id)} aria-label={`Details for ${s.name}`}>
-            Details
-          </button>
           {s.holder?.is_you ? (
             s.holder.release_requested_at ? (
               <Badge tone="amber">Releasing</Badge>

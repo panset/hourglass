@@ -24,16 +24,6 @@ export function formatTokens(value: number | null | undefined, opts: FormatToken
   return opts.signed && value > 0 ? "+" + abs : abs;
 }
 
-/**
- * A weight where it is explained: as `formatTokens`, except that a weight three decimals would print as zero
- * is shown with every digit the API sent, so no price above zero stands beside a weight of "0". Formatting only.
- */
-export function formatWeight(value: number | null | undefined): string {
-  const short = formatTokens(value);
-  if (short !== "0" || !value) return short;
-  return (value < 0 ? MINUS : "") + new Intl.NumberFormat("en-US", { maximumFractionDigits: 20 }).format(Math.abs(value));
-}
-
 /** "2 d 4 h", "1 h 20 m", "40 min", "<1 min". Input is whole seconds. */
 export function formatDuration(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));

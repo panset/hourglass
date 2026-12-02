@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: MIT
-// The body of the Setups details panel (UI-18): Price, Holder, Labels, Raw details. Price gives the answer first
-// (the two costs), then the caveat, then the working. Every number is an API field and is only formatted (UI-1);
-// the two costs are compared, never combined. This is the only place a setup's labels are shown. The body holds
+// The body of the Setups details panel (UI-18): Price (the two costs), Holder, Labels, Raw details. How a cost is
+// worked out (weight, source, attributes, pressure, the multiplier now) is not shown (D104). Every number is an API
+// field and is only formatted (UI-1); the two costs are compared, never combined. This is the only place a setup's labels are shown. The body holds
 // no button, link or field, so the dialog puts focus on the Price heading (`data-autofocus`).
 import { Fragment } from "react";
 import { Time } from "../../components";
-import { formatMultiplier, formatPercent, formatRate, formatTokens, formatWeight } from "../../lib/format";
+import { formatMultiplier, formatRate, formatTokens } from "../../lib/format";
 import { displayNameOf } from "../../lib/person";
 import { elapsedSince, type Setup, type SetupList } from "../usage/holdApi";
-import { attributesLine, PRICE_CHANGE_SENTENCE, sourceWords } from "../usage/weight";
 import styles from "./setups.module.css";
 
 /**
@@ -17,9 +16,8 @@ import styles from "./setups.module.css";
  */
 export interface SetupSnapshot {
   setup: Setup;
-  /** Absent when the API is older than the UI: the pressure and multiplier lines are then left out. */
+  /** Absent when the API is older than the UI: the highest multiplier is then left out. */
   pricing: SetupList["pricing"] | undefined;
-  reportedWeightsEnabled: boolean;
   meteringDescription: string | null;
 }
 
@@ -30,7 +28,6 @@ export function snapshotOf(list: SetupList | undefined, id: number): SetupSnapsh
   return {
     setup,
     pricing: list.pricing,
-    reportedWeightsEnabled: !!list.reported_weights_enabled,
     meteringDescription: list.metering_description ?? null,
   };
 }
@@ -45,7 +42,6 @@ function Charging({ setup, description }: { setup: Setup; description: string | 
 export function SetupPanel({ snapshot, listed }: { snapshot: SetupSnapshot; listed: boolean }) {
   const { setup: s, pricing } = snapshot;
   const cost = s.cost_per_hour_tokens;
-  const attrs = attributesLine(s.weight_attributes);
   const charging = Charging({ setup: s, description: snapshot.meteringDescription });
   // By key, in code-point order: the order of the suggestion list's keys.
   const labels = Object.entries(s.labels ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -82,32 +78,6 @@ export function SetupPanel({ snapshot, listed }: { snapshot: SetupSnapshot; list
           <dd>{charging}</dd>
         </dl>
       ) : null}
-      {snapshot.reportedWeightsEnabled ? <p>{PRICE_CHANGE_SENTENCE}</p> : null}
-      <p className={styles.panelNote}>
-        Cost per hour is the setup's weight times the lab's multiplier, rounded to a thousandth of a token. The multiplier
-        follows lab pressure.
-      </p>
-      <dl className={styles.panelList}>
-        <dt>Weight</dt>
-        <dd>
-          <span>{formatWeight(s.weight)}</span>
-          {s.weight_source ? <> · <span>{sourceWords(s.weight_source)}</span></> : null}
-        </dd>
-        {attrs ? (
-          <>
-            <dt>Attributes</dt>
-            <dd>{attrs}</dd>
-          </>
-        ) : null}
-        {pricing ? (
-          <>
-            <dt>Lab pressure</dt>
-            <dd>{pricing.pressure === null || pricing.pressure === undefined ? "not measured yet" : formatPercent(pricing.pressure)}</dd>
-            <dt>Multiplier now</dt>
-            <dd>{formatMultiplier(pricing.multiplier)}</dd>
-          </>
-        ) : null}
-      </dl>
 
       {holder ? (
         <>

@@ -561,7 +561,7 @@ test("acceptance path: sign in, approve, acquire, meter, pressure, hold limit, r
       await expect(heldCell(d)).toContainText("Alice Example");
       expect(await d.locator("body").innerText()).not.toContain("alice@example.com");
       asserted("dave, Setups: lab-03 is held by \"Alice Example\" and alice's email appears nowhere on the page");
-      await d.getByRole("button", { name: `Details for ${SETUP_A}`, exact: true }).click();
+      await d.getByRole("button", { name: new RegExp(`Price details for ${SETUP_A}$`) }).click();
       const panel = d.getByRole("dialog", { name: `Details: ${SETUP_A}` });
       await expect(panel.locator('xpath=.//dt[normalize-space(.)="Held by"]/following-sibling::dd[1]')).toContainText("Alice Example");
       expect(await panel.innerText()).not.toContain("alice@example.com");
@@ -591,7 +591,7 @@ test("acceptance path: sign in, approve, acquire, meter, pressure, hold limit, r
     try {
       await nav(p, "Setups");
       await expect(p.getByRole("heading", { name: "Setups" })).toBeVisible();
-      const opener = p.getByRole("button", { name: `Details for ${SETUP_A}`, exact: true });
+      const opener = p.getByRole("button", { name: new RegExp(`Price details for ${SETUP_A}$`) });
       const dlg = p.getByRole("dialog", { name: `Details: ${SETUP_A}` });
       const closes = dlg.getByRole("button", { name: "Close", exact: true });
       const open = async () => {
@@ -601,7 +601,7 @@ test("acceptance path: sign in, approve, acquire, meter, pressure, hold limit, r
       };
       const closed = async (how: string) => {
         await expect(dlg).toHaveCount(0);
-        await expect(opener, `focus returns to Details after ${how}`).toBeFocused();
+        await expect(opener, `focus returns to the cost after ${how}`).toBeFocused();
       };
       const inView = async (loc: Locator, what: string) => {
         const b = (await loc.boundingBox())!;
@@ -626,7 +626,7 @@ test("acceptance path: sign in, approve, acquire, meter, pressure, hold limit, r
       await open();
       await p.keyboard.press("Escape");
       await closed("Escape");
-      asserted("Details closes by the x, by a click on the backdrop and by Escape; each time focus is back on the Details control; two buttons are named Close (the x and the footer one)");
+      asserted("Details closes by the x, by a click on the backdrop and by Escape; each time focus is back on the cost that opened it; two buttons are named Close (the x and the footer one)");
 
       // The keyboard loop includes the x: Tab from the footer Close wraps to the x, Shift+Tab from the x wraps back.
       await open();
@@ -725,8 +725,11 @@ test("acceptance path: sign in, approve, acquire, meter, pressure, hold limit, r
     const row = p.getByRole("table", { name: "Current holds" }).getByRole("row", { name: new RegExp(SETUP_A) });
     await expect(row).toContainText("Deployed");
     const cells = await row.locator("td").allInnerTexts();
-    expect(num(cells[3]!)).toBe(2);
-    asserted("hold row shows Deployed and weight 2");
+    // D104: the holds table has no Labels and no Weight column; the weight is read from the API.
+    expect(await p.getByRole("table", { name: "Current holds" }).locator("thead th").allInnerTexts()).toEqual(["Setup", "State", "Cost now", "Held for", "Actions"]);
+    const held = ((await (await p.request.get("/api/v1/me/holds")).json()).holds as { setup_name: string; weight: number }[]).find((h) => h.setup_name === SETUP_A)!;
+    expect(held.weight).toBe(2);
+    asserted("hold row shows Deployed, with no Labels or Weight column; the API gives the hold weight 2");
     observe("hold_row", cells.join(" | "));
 
     // The balance must fall: first debit comes one poll after metering started (D19).
@@ -745,10 +748,10 @@ test("acceptance path: sign in, approve, acquire, meter, pressure, hold limit, r
     }
     const bal = await balance(p);
     const sum = d.reduce((s, x) => s + x.amount, 0);
-    expect(Math.abs(bal - (300 + sum))).toBeLessThan(0.002 * (d.length + 1));
+    expect(Math.abs(bal - (300 + sum))).toBeLessThan(0.05 + 0.002 * (d.length + 1)); // Tokens left is shown to one decimal (D104)
     await expect(p.locator("header")).toContainText(/Lab \d+% · 1×/);
     asserted(`weight 2 x multiplier 1x x one poll = ${expected.toFixed(4)} tokens; each of the first two debits within 25 percent`);
-    asserted("Tokens left = 300 + sum of the debits listed in the ledger (within rounding)");
+    asserted("Tokens left, shown to one decimal, = 300 + sum of the debits listed in the ledger (within rounding)");
     asserted("Burning now shows lab-03 · weight 2 × 1×; top bar pill shows 1×");
     observe("debits_1x", d.map((x) => x.amount));
     observe("expected_per_poll", expected);
@@ -933,7 +936,7 @@ test("acceptance path: sign in, approve, acquire, meter, pressure, hold limit, r
     expect(Math.abs(carry.amount - debt)).toBeLessThan(0.5); // debits between reading the debt and the jump
     const rest = l.filter((r) => r !== carry && r !== allow).reduce((s, r) => s + r.amount, 0);
     const bal = await balance(p);
-    expect(Math.abs(bal - (300 + carry.amount + rest))).toBeLessThan(0.005);
+    expect(Math.abs(bal - (300 + carry.amount + rest))).toBeLessThan(0.055); // Tokens left is shown to one decimal (D104)
     expect(bal).toBeGreaterThan(300 + debt - 5);
     expect(bal).toBeLessThan(300 + debt + 1);
     await expect(p.locator('section[aria-label="Tokens left"]')).toContainText("carried over");
