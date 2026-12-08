@@ -226,6 +226,10 @@ func TestWGT17_PutWithoutTheKeyLeavesItUnchanged(t *testing.T) {
 	}
 	sent := jsonObj(t, body)
 	delete(got, "reported_weights")
+	if got["manager_take_back"] != "assigned_only" { // manager roles (v1.7.0): absent on PUT keeps the stored value
+		t.Errorf("manager_take_back = %v, want the default kept", got["manager_take_back"])
+	}
+	delete(got, "manager_take_back")
 	if !reflect.DeepEqual(got, sent) {
 		t.Errorf("the eight keys answered %v, sent %v", got, sent)
 	}

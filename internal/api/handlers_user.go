@@ -4,6 +4,7 @@ package api
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/panset/hourglass/internal/ledger"
 	"github.com/panset/hourglass/internal/metering"
 	"github.com/panset/hourglass/internal/rules"
+	"github.com/panset/hourglass/internal/settings"
 	"github.com/panset/hourglass/internal/store"
 	"github.com/panset/hourglass/internal/weights"
 )
@@ -74,6 +76,61 @@ type meJSON struct {
 	// Acquire itself applies (UI-1): the UI shows them and decides nothing.
 	CanAcquire          bool    `json:"can_acquire"`
 	CannotAcquireReason *string `json:"cannot_acquire_reason"`
+	// Manager roles (MGR-10, MGR-12). HasOwnTokens is false for the local
+	// admin and for a user who cannot acquire (manager only), whose balance is
+	// then null and allowance 0. The UI treats its absence as an older API.
+	HasOwnTokens          bool                `json:"has_own_tokens"`
+	AssignedToYou         float64             `json:"assigned_to_you_tokens"`
+	TakenBackFromYou      float64             `json:"taken_back_from_you_tokens"`
+	Manager               *userRefView        `json:"manager"`
+	TeamTokens            *meTeamTokensJSON   `json:"team_tokens"`
+	LatestTakeback        *latestTakebackJSON `json:"latest_takeback"`
+	ManagerCanTakeBackAll bool                `json:"manager_can_take_back_allowance"`
+}
+
+// meTeamTokensJSON is the top bar's second figure for a manager.
+type meTeamTokensJSON struct {
+	Left float64 `json:"left_tokens"`
+}
+
+// latestTakebackJSON is the take-back notice of My usage (V5): the newest
+// take-back from the caller this period, while less than takebackNoticeAge old.
+type latestTakebackJSON struct {
+	ActorName     *string `json:"actor_name"`
+	ActorRelation *string `json:"actor_relation"`
+	Amount        float64 `json:"amount_tokens"`
+	At            string  `json:"at"`
+	Reason        *string `json:"reason"`
+}
+
+// takebackNoticeAge is how long the take-back notice shows (UX §6.1).
+const takebackNoticeAge = 7 * 24 * time.Hour
+
+// Values of actor_relation: where the actor of an assignment or take-back
+// stands above the person, against the current reporting lines.
+const (
+	relDirectManager   = "direct_manager"
+	relManagersManager = "managers_manager"
+	relHigher          = "higher"
+)
+
+// actorRelation places actor on chain (the person's managers, nearest first);
+// nil when the actor is not on it (any more).
+func actorRelation(chain []int64, actor int64) *string {
+	for i, id := range chain {
+		if id != actor {
+			continue
+		}
+		rel := relHigher
+		switch i {
+		case 0:
+			rel = relDirectManager
+		case 1:
+			rel = relManagersManager
+		}
+		return &rel
+	}
+	return nil
 }
 
 // Projection values of the Me schema.
@@ -111,6 +168,10 @@ func (a *API) getMe(w http.ResponseWriter, r *http.Request) {
 		// No balance, no allowance, cannot hold (LED-1).
 		me.CannotAcquireReason = nullIfEmpty(holds.AcquireBlock(true, l.set.Enforcement, 0, 0, 0))
 		writeJSON(w, http.StatusOK, me)
+		return
+	}
+	if err := a.meTeamFields(r, u, period, l.now, &me); err != nil {
+		a.writeError(w, r, err)
 		return
 	}
 	st := a.d.Store
@@ -176,6 +237,16 @@ func (a *API) getMe(w http.ResponseWriter, r *http.Request) {
 	me.BurnPerHour = tokens(burnMT)
 	me.HoldCount, me.HoldLimit = count, l.set.MaxHoldsPerUser
 	me.Overdrawn = balance <= 0
+	if reason := holds.AcquireRoleBlock(u.Roles); reason != "" {
+		// A user who cannot acquire (manager only) has no own tokens (MGR-12):
+		// no balance and no allowance, before the default-allowance fallback
+		// above could show one (R10). The rule is the one Acquire applies.
+		me.Balance, me.Allowance, me.Overdrawn = nil, 0, false
+		me.CanAcquire, me.CannotAcquireReason = false, &reason
+		writeJSON(w, http.StatusOK, me)
+		return
+	}
+	me.HasOwnTokens = true
 	reason := holds.AcquireBlock(false, l.set.Enforcement, balance, count, l.set.MaxHoldsPerUser)
 	me.CanAcquire, me.CannotAcquireReason = reason == "", nullIfEmpty(reason)
 	if at, ok := metering.ProjectedRunOut(balance, burn24, l.now); ok {
@@ -186,6 +257,64 @@ func (a *API) getMe(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, me)
+}
+
+// meTeamFields fills the manager-roles fields of GET /api/v1/me for a user
+// other than the local admin: the sums of assignments and take-backs this
+// period, the manager, the team tokens of a manager, the take-back notice and
+// the value-2 line. A constant number of statements.
+func (a *API) meTeamFields(r *http.Request, u *auth.User, period string, now time.Time, me *meJSON) error {
+	ctx := r.Context()
+	st := a.d.Store
+	in, err := st.SumLedger(ctx, u.ID, period, string(ledger.TypeAssignment))
+	if err != nil {
+		return err
+	}
+	out, err := st.SumLedger(ctx, u.ID, period, string(ledger.TypeTakeback))
+	if err != nil {
+		return err
+	}
+	me.AssignedToYou, me.TakenBackFromYou = tokens(in), tokens(-out)
+	chain, err := st.ChainUp(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	if len(chain) > 0 {
+		m, err := st.GetUser(ctx, chain[0])
+		if err != nil {
+			return err
+		}
+		me.Manager = &userRefView{ID: m.ID, DisplayName: userDisplayName(m)}
+		mgrs, err := settings.LoadManagers(ctx, st)
+		if err != nil {
+			return err
+		}
+		me.ManagerCanTakeBackAll = mgrs.TakeBack == settings.TakeBackAnythingLeft
+	}
+	if u.HasRole(store.RoleManager) {
+		left, err := st.TeamTokensLeft(ctx, u.ID, period)
+		if err != nil {
+			return err
+		}
+		me.TeamTokens = &meTeamTokensJSON{Left: tokens(left)}
+	}
+	e, err := st.LatestLedgerOfType(ctx, u.ID, period, string(ledger.TypeTakeback), now.Add(-takebackNoticeAge))
+	switch {
+	case err == nil:
+		n := &latestTakebackJSON{Amount: tokens(-e.AmountMT), At: ts(e.CreatedAt), Reason: nullIfEmpty(e.Reason)}
+		if e.ActorID != nil {
+			au, err := st.GetUser(ctx, *e.ActorID)
+			if err != nil {
+				return err
+			}
+			n.ActorName = nullIfEmpty(userDisplayName(au))
+			n.ActorRelation = actorRelation(chain, *e.ActorID)
+		}
+		me.LatestTakeback = n
+	case !errors.Is(err, store.ErrNotFound):
+		return err
+	}
+	return nil
 }
 
 // ---- GET /api/v1/me/holds ----
@@ -246,6 +375,10 @@ type ledgerEntryJSON struct {
 	WeightMin     *float64 `json:"weight_min"`
 	WeightMax     *float64 `json:"weight_max"`
 	WeightSources []string `json:"weight_sources"`
+	// ActorRelation is set on assignment and takeback entries only (MGR-10):
+	// where the actor stands above the user now, or null when not on the
+	// user's chain of managers. Other entries leave it out, as before.
+	ActorRelation json.RawMessage `json:"actor_relation,omitempty"`
 }
 
 // Ledger view parameters (design A4).
@@ -506,6 +639,8 @@ func (a *API) listMyLedger(w http.ResponseWriter, r *http.Request) {
 	}
 	actors := map[int64]string{}
 	holdSetup := map[int64]string{}
+	var chain []int64 // the user's managers, read once when an entry needs them
+	chainRead := false
 	entries := make([]ledgerEntryJSON, 0, end-begin)
 	for i := end - 1; i >= begin; i-- {
 		ve := view[i]
@@ -548,6 +683,21 @@ func (a *API) listMyLedger(w http.ResponseWriter, r *http.Request) {
 				actors[*e.ActorID] = name
 			}
 			v.ActorName = nullIfEmpty(name)
+		}
+		if e.Type == string(ledger.TypeAssignment) || e.Type == string(ledger.TypeTakeback) {
+			if !chainRead {
+				if chain, err = st.ChainUp(ctx, u.ID); err != nil {
+					a.writeError(w, r, err)
+					return
+				}
+				chainRead = true
+			}
+			v.ActorRelation = json.RawMessage("null")
+			if e.ActorID != nil {
+				if rel := actorRelation(chain, *e.ActorID); rel != nil {
+					v.ActorRelation = json.RawMessage(strconv.Quote(*rel))
+				}
+			}
 		}
 		entries = append(entries, v)
 	}

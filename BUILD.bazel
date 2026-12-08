@@ -22,4 +22,9 @@ exports_files([
     "testdata/upgrade-v1.1.0/openapi.yaml",
     "testdata/upgrade-v1.1.0/poll.json",
     "testdata/upgrade-v1.1.0/responses.json",
+    # Recorded from the release v1.6.1 (manager-roles upgrade tests).
+    "testdata/upgrade-v1.6.1/hourglass.sqlite3",
+    "testdata/upgrade-v1.6.1/openapi.yaml",
+    "testdata/upgrade-v1.6.1/responses.json",
+    "testdata/upgrade-v1.6.1/rollover.json",
 ])

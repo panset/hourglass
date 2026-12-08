@@ -57,6 +57,16 @@ describe("Table", () => {
     render(<Table label="Holds" columns={cols} rows={[]} rowKey={(r: { name: string }) => r.name} emptyMessage="No holds." />);
     expect(screen.getByText("No holds.")).toBeInTheDocument();
   });
+  it("pins the header only when stickyHeader is set", () => {
+    const { container, rerender } = render(<Table label="A" columns={cols} rows={[]} rowKey={(r: { name: string }) => r.name} />);
+    expect(container.querySelector("[data-sticky-header]")).toBeNull();
+    const plain = container.firstElementChild!.className;
+    rerender(<Table label="A" columns={cols} rows={[]} rowKey={(r: { name: string }) => r.name} stickyHeader />);
+    const el = container.querySelector("[data-sticky-header='true']")!;
+    expect(el).not.toBeNull();
+    expect(el.className).toContain(plain);
+    expect(el.className.split(" ").length).toBe(plain.split(" ").length + 1);
+  });
 });
 
 describe("Field", () => {

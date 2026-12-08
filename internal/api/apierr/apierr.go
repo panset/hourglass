@@ -32,6 +32,17 @@ const (
 	Conflict               = "conflict"                 // 409
 	StaleReport            = "stale_report"             // 409
 	NotConfigured          = "not_configured"           // 409
+	// Manager roles (docs/design/manager-roles.md, MGR-2 to MGR-12).
+	TeamTokensInsufficient = "team_tokens_insufficient" // 409
+	ExceedsMax             = "exceeds_max"              // 409
+	NothingToTakeBack      = "nothing_to_take_back"     // 409
+	SettingChanged         = "setting_changed"          // 409
+	KindUnavailable        = "kind_unavailable"         // 409
+	HasTeamMembers         = "has_team_members"         // 409
+	HierarchyCycle         = "hierarchy_cycle"          // 409
+	HierarchyTooDeep       = "hierarchy_too_deep"       // 409
+	NotAManager            = "not_a_manager"            // 409
+	NoOwnTokens            = "no_own_tokens"            // 409
 	RateLimited            = "rate_limited"             // 429
 	Internal               = "internal"                 // 500
 )
@@ -57,6 +68,16 @@ var statusOf = map[string]int{
 	Conflict:               http.StatusConflict,
 	StaleReport:            http.StatusConflict,
 	NotConfigured:          http.StatusConflict,
+	TeamTokensInsufficient: http.StatusConflict,
+	ExceedsMax:             http.StatusConflict,
+	NothingToTakeBack:      http.StatusConflict,
+	SettingChanged:         http.StatusConflict,
+	KindUnavailable:        http.StatusConflict,
+	HasTeamMembers:         http.StatusConflict,
+	HierarchyCycle:         http.StatusConflict,
+	HierarchyTooDeep:       http.StatusConflict,
+	NotAManager:            http.StatusConflict,
+	NoOwnTokens:            http.StatusConflict,
 	RateLimited:            http.StatusTooManyRequests,
 	Internal:               http.StatusInternalServerError,
 }
@@ -74,11 +95,15 @@ type Body struct {
 	Error Detail `json:"error"`
 }
 
-// Detail is the inner error object. Field is set only for validation errors.
+// Detail is the inner error object. Field is set for validation errors and
+// for a conflict that names the request entry at fault. Details carries the
+// figures some codes come with (api/openapi.yaml ErrorDetails); it is absent
+// for every other error, so the v1.6.1 error shape is unchanged.
 type Detail struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Field   string `json:"field,omitempty"`
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Field   string         `json:"field,omitempty"`
+	Details map[string]any `json:"details,omitempty"`
 }
 
 // Write sends {"error": {"code", "message"}} with the given status.
@@ -88,12 +113,18 @@ func Write(w http.ResponseWriter, status int, code, message string) {
 
 // WriteField is Write with the optional "field" member (validation errors).
 func WriteField(w http.ResponseWriter, status int, code, message, field string) {
+	WriteDetails(w, status, code, message, field, nil)
+}
+
+// WriteDetails is WriteField with the optional "details" object; a nil or
+// empty map leaves it out.
+func WriteDetails(w http.ResponseWriter, status int, code, message, field string, details map[string]any) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(Body{Error: Detail{Code: code, Message: message, Field: field}})
+	_ = json.NewEncoder(w).Encode(Body{Error: Detail{Code: code, Message: message, Field: field, Details: details}})
 }
 
 // WriteCode is Write with the status taken from Status(code).

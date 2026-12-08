@@ -39,14 +39,16 @@ func (q *queries) LedgerStats(ctx context.Context, period string, userID int64, 
 	}, query, period, userID, status)
 }
 
-// CountOverdrawn counts the users (not the local admin) that hold a role, have
-// a ledger and a cached balance of zero or below: one aggregate over the
-// balance cache, whatever the list a caller returns.
+// CountOverdrawn counts the users (not the local admin) that can acquire
+// (developer or admin, IsAcquirer), have a ledger and a cached balance of zero
+// or below: one aggregate over the balance cache, whatever the list a caller
+// returns. A manager-only user has no own tokens and is never counted
+// (MGR-12).
 func (q *queries) CountOverdrawn(ctx context.Context) (int, error) {
 	var n int
 	err := q.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users u
 		WHERE u.auth_source <> 'local'
-		AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id)
+		AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role IN ('developer', 'admin'))
 		AND EXISTS (SELECT 1 FROM ledger l WHERE l.user_id = u.id)
 		AND u.balance_mt <= 0`).Scan(&n)
 	return n, err

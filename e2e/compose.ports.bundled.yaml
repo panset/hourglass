@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MIT
+# Port override for the end-to-end test, layered by e2e/run.sh over deploy/compose.bundled.yaml and
+# e2e/compose.bundled.yaml only when one of E2E_HTTP_PORT, E2E_KEYCLOAK_PORT, E2E_SIM_PORT or E2E_CLOCK_PORT
+# differs from its default (see e2e/README.md). run.sh exports the variables used here and E2E_REALM_FILE, a copy
+# of the dev realm with the redirect URI rewritten. Keycloak listens on the new port inside the container too, so
+# the issuer URL is the same for the browser (published port) and for Hourglass (network alias keycloak.localhost).
+# Needs Docker Compose 2.24 or later for `!override`. Test only.
+services:
+  hourglass:
+    environment:
+      HOURGLASS_OIDC_ISSUER: http://keycloak.localhost:${E2E_KEYCLOAK_PORT}/realms/hourglass
+      HOURGLASS_OIDC_REDIRECT_URL: http://localhost:${E2E_HTTP_PORT}/auth/callback
+    ports: !override
+      - "${E2E_HTTP_PORT}:8080"
+      - "${E2E_CLOCK_PORT}:8091"
+  keycloak:
+    environment:
+      KC_HTTP_PORT: "${E2E_KEYCLOAK_PORT}"
+      KC_HOSTNAME: http://keycloak.localhost:${E2E_KEYCLOAK_PORT}
+    volumes:
+      - ${E2E_REALM_FILE}:/opt/keycloak/data/import/realm-hourglass.json:ro
+    ports: !override
+      - "${E2E_KEYCLOAK_PORT}:${E2E_KEYCLOAK_PORT}"
+    healthcheck:
+      test: !override
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/${E2E_KEYCLOAK_PORT} &&
+          printf 'GET /realms/hourglass/.well-known/openid-configuration HTTP/1.0\r\nHost: keycloak.localhost\r\n\r\n' >&3 &&
+          read -r line <&3 && case "$$line" in *" 200 "*) exit 0;; esac; exit 1
+  vcsim:
+    ports: !override
+      - "${E2E_SIM_PORT}:8990"
+  deps-ready:
+    healthcheck:
+      test: !override
+        - CMD-SHELL
+        - curl -fsS -o /dev/null http://vcsim:8990/healthz && curl -fsS -o /dev/null http://keycloak:${E2E_KEYCLOAK_PORT}/realms/hourglass/.well-known/openid-configuration

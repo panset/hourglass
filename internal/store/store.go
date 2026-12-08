@@ -220,6 +220,16 @@ func (q *queries) atomic(ctx context.Context, fn func(*queries) error) error {
 	return tx.Commit()
 }
 
+// SchemaVersion is the version of the newest embedded migration: the schema
+// version Open migrates a database to.
+func SchemaVersion() int {
+	migs, err := loadMigrations()
+	if err != nil || len(migs) == 0 {
+		return 0
+	}
+	return migs[len(migs)-1].version
+}
+
 type migration struct {
 	version int
 	name    string

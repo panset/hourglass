@@ -74,7 +74,7 @@ type User struct {
 	Username string
 	Email    string
 	Name     string
-	Roles    []string // "developer", "admin"; empty means unassigned
+	Roles    []string // "developer", "admin", "manager"; empty means unassigned. Consumers must tolerate values they do not know.
 }
 
 // Hold mirrors a row of the holds table. Nil times have not happened yet.

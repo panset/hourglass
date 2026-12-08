@@ -1,0 +1,4 @@
+- 2026-12-08: read brief and task 33 result; implemented cell, sort, fixtures default team_burn null.
+- 2026-12-08: added team-burn.test.tsx (6 tests); typecheck + all tests pass (513).
+- 2026-12-08: updated UX.md 3.2, docs/ui-notes.md, MyTeam wireframe (Ana and Ben rows). e2e managers.spec.ts has no manager-row Burning now assertion (only developer leaf rows), left unchanged.
+- Decision: manager row with team_burn null (nobody under) keeps today's text; manager-only is decided by lacking the developer role.

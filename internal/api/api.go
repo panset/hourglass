@@ -8,6 +8,7 @@
 //
 //	handlers_user.go         the "any role" data routes (me, pressure, setups, acquire, release)
 //	handlers_admin.go        the admin routes
+//	handlers_team.go         the manager routes and the admin team routes (manager roles)
 //	preapproval.go           the pre-approval admin routes and the sign-in approval step
 //	handlers_service.go      the service-account admin routes
 //	handlers_integration.go  the /api/v1/integration/ routes (service tokens)
@@ -157,8 +158,8 @@ func build(d Deps) (http.Handler, *registrar) {
 	return h, reg
 }
 
-// guard wraps a handler in the middleware chain of an access level. Role and
-// admin routes get role/admin check, then the forced-password-change guard,
+// guard wraps a handler in the middleware chain of an access level. Role,
+// admin and manager routes get the role check, then the forced-password-change guard,
 // then CSRF on state-changing methods (so 401 comes before 403, and CSRF is
 // only checked for a caller that is allowed in at all). Service routes get
 // the bearer token and the route's scope, and nothing that reads a cookie.
@@ -170,6 +171,8 @@ func (a *API) guard(r Route, h http.Handler) http.Handler {
 		return a.d.Auth.RoleRoute(h)
 	case AccessAdmin:
 		return a.d.Auth.AdminRoute(h)
+	case AccessManager:
+		return a.d.Auth.ManagerRoute(h)
 	case AccessService:
 		if !strings.HasPrefix(r.Pattern, auth.IntegrationPrefix) {
 			panic("api: service route " + r.Pattern + " is outside " + auth.IntegrationPrefix)
@@ -207,6 +210,16 @@ func (a *API) handlers() map[string]http.HandlerFunc {
 		"rejectUser":     a.rejectUser,
 		"grantTokens":    a.grantTokens,
 		"resetBalance":   a.resetBalance,
+		// handlers_team.go
+		"getTeam":              a.getTeam,
+		"listTeamLedger":       a.listTeamLedger,
+		"createTeamAssignment": a.createTeamAssignment,
+		"createTeamTakeback":   a.createTeamTakeback,
+		"setUserManager":       a.setUserManager,
+		"listAdminTeams":       a.listAdminTeams,
+		"listAdminTeamLedger":  a.listAdminTeamLedger,
+		"addTeamMembers":       a.addTeamMembers,
+		"setTeamMonthlyTokens": a.setTeamMonthlyTokens,
 		// preapproval.go
 		"listPreapprovals":  a.listPreapprovals,
 		"addPreapprovals":   a.addPreapprovals,

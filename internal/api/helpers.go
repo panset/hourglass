@@ -137,16 +137,26 @@ func milliFromTokens(t float64) (int64, error) {
 // the OpenAPI error table; anything unrecognised is logged and answered as
 // 500 internal with a fixed message.
 func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	code, msg, field := classify(err)
+	code, msg, field, details := classify(err)
 	if code == apierr.Internal {
 		a.d.Logger.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 		msg = "internal error"
 	}
-	apierr.WriteField(w, apierr.Status(code), code, msg, field)
+	apierr.WriteDetails(w, apierr.Status(code), code, msg, field, details)
 }
 
-// classify returns the error code, message and optional field for err.
-func classify(err error) (code, msg, field string) {
+// classify returns the error code, message, optional field and optional
+// details for err.
+func classify(err error) (code, msg, field string, details map[string]any) {
+	if code, msg, field, details, ok := classifyTeam(err); ok {
+		return code, msg, field, details
+	}
+	code, msg, field = classifyBase(err)
+	return code, msg, field, nil
+}
+
+// classifyBase maps the errors every route shares.
+func classifyBase(err error) (code, msg, field string) {
 	var (
 		he *holds.Error
 		ve *events.VetoError

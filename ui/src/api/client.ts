@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Thin same-origin fetch client (UI-2, UI-4). Types come from schema.gen.ts.
-import type { ErrorCode } from "./types";
+import type { ErrorCode, ErrorDetails } from "./types";
 
 /** Error shape of every non-2xx API response: {"error": {"code", "message"}}. */
 export class ApiError extends Error {
   readonly code: ErrorCode | "network" | "unknown";
   readonly status: number;
   readonly field?: string;
+  /** Figures the API attaches to a refusal (team tokens left, the take-back maximum, ...). */
+  readonly details?: ErrorDetails;
 
-  constructor(status: number, code: ApiError["code"], message: string, field?: string) {
+  constructor(status: number, code: ApiError["code"], message: string, field?: string, details?: ErrorDetails) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.field = field;
+    this.details = details;
   }
 }
 
@@ -70,18 +73,22 @@ export async function request<T>(method: string, path: string, opts: RequestOpti
   let code: ApiError["code"] = "unknown";
   let message = res.statusText || `Request failed (${res.status})`;
   let field: string | undefined;
+  let details: ErrorDetails | undefined;
   try {
-    const parsed = (await res.json()) as { error?: { code?: ErrorCode; message?: string; field?: string } };
+    const parsed = (await res.json()) as {
+      error?: { code?: ErrorCode; message?: string; field?: string; details?: ErrorDetails };
+    };
     if (parsed.error) {
       code = parsed.error.code ?? "unknown";
       message = parsed.error.message ?? message;
       field = parsed.error.field;
+      details = parsed.error.details;
     }
   } catch {
     // Not JSON: keep the generic message.
   }
   if (res.status === 401 && !opts.skipUnauthorizedHandler) unauthorizedHandler?.();
-  throw new ApiError(res.status, code, message, field);
+  throw new ApiError(res.status, code, message, field, details);
 }
 
 export const api = {

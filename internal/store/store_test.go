@@ -35,6 +35,11 @@ func must[T any](v T, err error) T {
 	return v
 }
 
+// latestSchemaVersion is the version of the newest embedded migration: what
+// Open migrates a database to. Tests compare against it rather than a
+// hard-coded number.
+func latestSchemaVersion() int { return SchemaVersion() }
+
 func newUser(t *testing.T, s *Store, sub string) User {
 	t.Helper()
 	return must(s.CreateOIDCUser(ctx, sub, sub+"@example.test", "User "+sub, t0))
@@ -71,7 +76,7 @@ func TestMigrateFreshAndReopen(t *testing.T) {
 	defer s.Close()
 	var n int
 	s.sqldb.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n)
-	if n != 8 {
+	if n != latestSchemaVersion() {
 		t.Errorf("schema_migrations rows = %d", n)
 	}
 	if us, _ := s.ListUsers(ctx, ""); len(us) != 1 {
@@ -98,7 +103,7 @@ func TestSchemaColumnsMatchSpec(t *testing.T) {
 		"rules":             {"id", "kind", "position", "selector", "value", "updated_by", "updated_at"},
 		"holds":             {"id", "setup_id", "user_id", "acquired_at", "metering_started_at", "deployed_at", "released_at", "released_by", "release_reason", "release_requested_at", "released_by_service"},
 		"usage_samples":     {"id", "hold_id", "polled_at", "weight", "rule_selector", "pressure", "multiplier", "debit_mt", "reason", "weight_source"},
-		"ledger":            {"id", "user_id", "period", "type", "amount_mt", "hold_id", "actor_id", "reason", "created_at", "rollup_count"},
+		"ledger":            {"id", "user_id", "period", "type", "amount_mt", "hold_id", "actor_id", "reason", "created_at", "rollup_count", "transfer_id"},
 		"ledger_compaction": {"one"},
 		"pressure_samples":  {"polled_at", "source", "raw", "smoothed", "multiplier"},
 		"orphans":           {"resource_name", "first_seen_at", "last_seen_at", "labels_json"},
@@ -119,6 +124,11 @@ func TestSchemaColumnsMatchSpec(t *testing.T) {
 
 		"reported_weights_meta": {"observed_at", "received_at", "service_account"},
 		"reported_weights":      {"setup_name", "weight", "attributes_json"},
+
+		"reporting_lines":        {"user_id", "manager_id", "created_by", "created_at"},
+		"manager_monthly_tokens": {"user_id", "amount_mt", "updated_by", "updated_at"},
+		"transfers":              {"id", "period", "direction", "kind", "manager_id", "user_id", "amount_mt", "reason", "created_at"},
+		"team_token_ledger":      {"id", "manager_id", "period", "type", "amount_mt", "transfer_id", "actor_id", "reason", "created_at"},
 	}
 	s := openTemp(t)
 	for table, cols := range spec {
@@ -985,7 +995,7 @@ func TestNFR_Migration0003UpgradesVersion2Database(t *testing.T) {
 	s.sqldb.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&v)
 	s.sqldb.QueryRow(`SELECT COUNT(*) FROM ledger`).Scan(&rows)
 	s.sqldb.QueryRow(`PRAGMA integrity_check`).Scan(&ic)
-	if v != 8 || rows != 14 || ic != "ok" {
+	if v != latestSchemaVersion() || rows != 14 || ic != "ok" {
 		t.Fatalf("after upgrade: version %d, ledger rows %d, integrity %q", v, rows, ic)
 	}
 	var idx []string
@@ -1016,7 +1026,7 @@ func TestNFR_Migration0003UpgradesVersion2Database(t *testing.T) {
 	s = must(Open(path)) // reopen: nothing to run
 	var n int
 	s.sqldb.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n)
-	if n != 8 {
+	if n != latestSchemaVersion() {
 		t.Errorf("schema_migrations rows = %d after reopen", n)
 	}
 }

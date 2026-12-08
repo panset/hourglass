@@ -65,13 +65,31 @@
    "h": 1280,
    "title": "Admin \u00b7 Settings",
    "expand": "fill"
+  },
+  "MyTeam.dc.html": {
+   "x": 2720,
+   "y": 0,
+   "w": 1280,
+   "h": 1300,
+   "title": "Manager \u00b7 My team",
+   "expand": "fill"
+  },
+  "AdminTeams.dc.html": {
+   "x": 4080,
+   "y": 1400,
+   "w": 1280,
+   "h": 1100,
+   "title": "Admin \u00b7 Teams",
+   "expand": "fill"
   }
  },
  "order": [
   "Main.dc.html",
   "Setups.dc.html",
+  "MyTeam.dc.html",
   "AdminUsers.dc.html",
   "AdminSetups.dc.html",
+  "AdminTeams.dc.html",
   "AdminSettings.dc.html",
   "Login.dc.html",
   "Unauthorized.dc.html"

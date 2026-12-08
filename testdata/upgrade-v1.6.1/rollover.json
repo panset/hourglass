@@ -1,0 +1,164 @@
+{
+ "balances_after_mt": {
+  "1": 0,
+  "10": 250000,
+  "11": 250000,
+  "2": 250000,
+  "3": 250000,
+  "4": 250000,
+  "5": 250000,
+  "6": 0,
+  "7": 0,
+  "8": 0,
+  "9": 250000
+ },
+ "clock": "2026-12-06T15:55:00Z",
+ "commit": "91982db",
+ "ledger_rows_written": [
+  {
+   "amount_mt": -264170,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 125,
+   "period": "2026-11",
+   "reason": "",
+   "type": "expiry",
+   "user_id": 2
+  },
+  {
+   "amount_mt": 250000,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 126,
+   "period": "2026-12",
+   "reason": "",
+   "type": "allowance",
+   "user_id": 2
+  },
+  {
+   "amount_mt": -199160,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 127,
+   "period": "2026-11",
+   "reason": "",
+   "type": "expiry",
+   "user_id": 3
+  },
+  {
+   "amount_mt": 250000,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 128,
+   "period": "2026-12",
+   "reason": "",
+   "type": "allowance",
+   "user_id": 3
+  },
+  {
+   "amount_mt": -250000,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 129,
+   "period": "2026-11",
+   "reason": "",
+   "type": "expiry",
+   "user_id": 4
+  },
+  {
+   "amount_mt": 250000,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 130,
+   "period": "2026-12",
+   "reason": "",
+   "type": "allowance",
+   "user_id": 4
+  },
+  {
+   "amount_mt": -250000,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 131,
+   "period": "2026-11",
+   "reason": "",
+   "type": "expiry",
+   "user_id": 5
+  },
+  {
+   "amount_mt": 250000,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 132,
+   "period": "2026-12",
+   "reason": "",
+   "type": "allowance",
+   "user_id": 5
+  },
+  {
+   "amount_mt": -250000,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 133,
+   "period": "2026-11",
+   "reason": "",
+   "type": "expiry",
+   "user_id": 9
+  },
+  {
+   "amount_mt": 250000,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 134,
+   "period": "2026-12",
+   "reason": "",
+   "type": "allowance",
+   "user_id": 9
+  },
+  {
+   "amount_mt": -250000,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 135,
+   "period": "2026-11",
+   "reason": "",
+   "type": "expiry",
+   "user_id": 10
+  },
+  {
+   "amount_mt": 250000,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 136,
+   "period": "2026-12",
+   "reason": "",
+   "type": "allowance",
+   "user_id": 10
+  },
+  {
+   "amount_mt": -250000,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 137,
+   "period": "2026-11",
+   "reason": "",
+   "type": "expiry",
+   "user_id": 11
+  },
+  {
+   "amount_mt": 250000,
+   "created_at": "2026-12-06T15:55:00Z",
+   "hold_id": null,
+   "id": 138,
+   "period": "2026-12",
+   "reason": "",
+   "type": "allowance",
+   "user_id": 11
+  }
+ ],
+ "periods_closed": [
+  "2026-11"
+ ],
+ "recorded_from": "v1.6.1",
+ "timezone": "Europe/Berlin"
+}

@@ -19,7 +19,34 @@ const (
 
 	RoleDeveloper = "developer"
 	RoleAdmin     = "admin"
+	// RoleManager hands out team tokens and sees a team; on its own it does
+	// not let anyone acquire a setup (MGR-1).
+	RoleManager = "manager"
 )
+
+// IsAcquirer reports whether a role set lets its holder acquire setups and
+// so have own tokens: developer or admin (MGR-1, MGR-12). It is the one
+// definition used by holds, the rollover, the first allowance and the views;
+// SQL spells it role IN ('developer', 'admin'). The local admin account is
+// excluded separately, by its auth source.
+func IsAcquirer(roles []string) bool {
+	for _, r := range roles {
+		if r == RoleDeveloper || r == RoleAdmin {
+			return true
+		}
+	}
+	return false
+}
+
+// HasRole reports whether roles contains role.
+func HasRole(roles []string, role string) bool {
+	for _, r := range roles {
+		if r == role {
+			return true
+		}
+	}
+	return false
+}
 
 // User is a row of users.
 type User struct {

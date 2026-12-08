@@ -33,6 +33,7 @@ go_test(
         "greeting_test.go",
         "helpers_test.go",
         "local_test.go",
+        "manager_test.go",
         "oidc_test.go",
         "preapproval_test.go",
         "service_test.go",

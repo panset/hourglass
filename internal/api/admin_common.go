@@ -27,15 +27,28 @@ const (
 	auditSetupDelete    = "setup.delete"
 	auditRulesReplace   = "rules.replace"
 	auditSettingsUpdate = "settings.update"
+	// auditUserManager is a reporting line set, changed or removed (MGR-2,
+	// MGR-13). The ledger service writes team.assignment, team.takeback and
+	// team.monthly_tokens itself.
+	auditUserManager = "user.manager"
 )
 
 // adminErr is a refusal raised inside an admin transaction: it carries the
-// API error code, a message that is safe to show, and the offending field.
-type adminErr struct{ code, msg, field string }
+// API error code, a message that is safe to show, the offending field and the
+// optional details object (api/openapi.yaml ErrorDetails).
+type adminErr struct {
+	code, msg, field string
+	details          map[string]any
+}
 
 func (e *adminErr) Error() string { return e.msg }
 
 func adminRefuse(code, msg string) error { return &adminErr{code: code, msg: msg} }
+
+// adminRefuseWith is adminRefuse with a field and details.
+func adminRefuseWith(code, msg, field string, details map[string]any) error {
+	return &adminErr{code: code, msg: msg, field: field, details: details}
+}
 
 func adminInvalid(field, format string, args ...any) error {
 	return &adminErr{code: apierr.Validation, msg: fmt.Sprintf(format, args...), field: field}
@@ -45,7 +58,7 @@ func adminInvalid(field, format string, args ...any) error {
 func (a *API) adminFail(w http.ResponseWriter, r *http.Request, err error) {
 	var ae *adminErr
 	if errors.As(err, &ae) {
-		apierr.WriteField(w, apierr.Status(ae.code), ae.code, ae.msg, ae.field)
+		apierr.WriteDetails(w, apierr.Status(ae.code), ae.code, ae.msg, ae.field, ae.details)
 		return
 	}
 	a.writeError(w, r, err)

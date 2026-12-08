@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT
+# Port override for the end-to-end test, split mode: see e2e/compose.ports.bundled.yaml (same variables, same
+# reasons). Layered by e2e/run.sh over deploy/compose.split.yaml and e2e/compose.split.yaml. Test only.
+services:
+  hourglass-api:
+    environment:
+      HOURGLASS_OIDC_ISSUER: http://keycloak.localhost:${E2E_KEYCLOAK_PORT}/realms/hourglass
+      HOURGLASS_OIDC_REDIRECT_URL: http://localhost:${E2E_HTTP_PORT}/auth/callback
+    ports: !override
+      - "${E2E_CLOCK_PORT}:8091"
+  hourglass-ui:
+    ports: !override
+      - "${E2E_HTTP_PORT}:8080"
+  keycloak:
+    environment:
+      KC_HTTP_PORT: "${E2E_KEYCLOAK_PORT}"
+      KC_HOSTNAME: http://keycloak.localhost:${E2E_KEYCLOAK_PORT}
+    volumes:
+      - ${E2E_REALM_FILE}:/opt/keycloak/data/import/realm-hourglass.json:ro
+    ports: !override
+      - "${E2E_KEYCLOAK_PORT}:${E2E_KEYCLOAK_PORT}"
+    healthcheck:
+      test: !override
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/${E2E_KEYCLOAK_PORT} &&
+          printf 'GET /realms/hourglass/.well-known/openid-configuration HTTP/1.0\r\nHost: keycloak.localhost\r\n\r\n' >&3 &&
+          read -r line <&3 && case "$$line" in *" 200 "*) exit 0;; esac; exit 1
+  vcsim:
+    ports: !override
+      - "${E2E_SIM_PORT}:8990"
+  deps-ready:
+    healthcheck:
+      test: !override
+        - CMD-SHELL
+        - curl -fsS -o /dev/null http://vcsim:8990/healthz && curl -fsS -o /dev/null http://keycloak:${E2E_KEYCLOAK_PORT}/realms/hourglass/.well-known/openid-configuration

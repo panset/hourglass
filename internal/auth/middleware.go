@@ -14,6 +14,7 @@ const (
 	msgUnauthenticated = "sign in required"
 	msgNoRole          = "you have no role"
 	msgForbidden       = "admin role required"
+	msgNotManager      = "manager role required"
 	msgCSRF            = "missing or invalid CSRF token"
 	msgPasswordChange  = "password change required"
 	msgInternal        = "internal error"
@@ -83,6 +84,21 @@ func (s *Service) RequireAdmin(next http.Handler) http.Handler {
 	}))
 }
 
+// RequireManager requires the manager role (MGR-1, MGR-10): 401 without a
+// session, 403 no_role for a user with no role (or not active), 403 forbidden
+// otherwise. The admin role does not pass it: an admin sees teams through the
+// admin routes.
+func (s *Service) RequireManager(next http.Handler) http.Handler {
+	return s.RequireRole(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, _ := UserFrom(r.Context())
+		if !u.HasRole(store.RoleManager) {
+			apierr.Write(w, http.StatusForbidden, apierr.Forbidden, msgNotManager)
+			return
+		}
+		next.ServeHTTP(w, r)
+	}))
+}
+
 // RequireLocalAdmin requires the local admin's session (401 / 403 forbidden).
 func (s *Service) RequireLocalAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -143,6 +159,12 @@ func (s *Service) RequirePasswordChanged(next http.Handler) http.Handler {
 // guard, CSRF. The request must already have passed Authenticate.
 func (s *Service) RoleRoute(h http.Handler) http.Handler {
 	return s.RequireRole(s.RequirePasswordChanged(s.RequireCSRF(h)))
+}
+
+// ManagerRoute is the chain for a manager route: manager role, password
+// guard, CSRF. The request must already have passed Authenticate.
+func (s *Service) ManagerRoute(h http.Handler) http.Handler {
+	return s.RequireManager(s.RequirePasswordChanged(s.RequireCSRF(h)))
 }
 
 // AdminRoute is the chain for an admin route: admin role, password guard,

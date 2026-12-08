@@ -7,7 +7,8 @@ import Unauthorized from "../pages/unauthorized";
 import { useBrand } from "./brand";
 import { Layout } from "./Layout";
 import { useState } from "react";
-import { isAdmin, useSessionState } from "./session";
+import { landingPath } from "../lib/team";
+import { useSessionState } from "./session";
 
 const PUBLIC_ONLY = new Set(["/login", "/unauthorized", "/change-password"]);
 
@@ -39,9 +40,9 @@ export function Gate() {
   if (s.roles.length === 0) {
     return pathname === "/unauthorized" ? <Unauthorized /> : <Navigate to="/unauthorized" replace />;
   }
-  // "/" has no page of its own (D41): admins land on Setups, everyone else on My usage. Other URLs stay as requested.
+  // "/" has no page of its own (D41): admins land on Setups, a manager with no tokens of their own on My team, everyone else on My usage. Other URLs stay as requested.
   if (pathname === "/" || PUBLIC_ONLY.has(pathname)) {
-    return <Navigate to={isAdmin(s) ? "/setups" : "/usage"} replace />;
+    return <Navigate to={landingPath(s)} replace />;
   }
   return <Layout />;
 }

@@ -46,3 +46,33 @@ func TestWriteFieldAndStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteDetailsOnlyWhenGiven(t *testing.T) {
+	rec := httptest.NewRecorder()
+	WriteDetails(rec, Status(ExceedsMax), ExceedsMax, "too much", "", map[string]any{"max_tokens": 79.5, "mode": "assigned_only"})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status %d", rec.Code)
+	}
+	var raw map[string]map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	d, ok := raw["error"]["details"].(map[string]any)
+	if !ok || d["max_tokens"] != 79.5 || d["mode"] != "assigned_only" {
+		t.Fatalf("body %s", rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	WriteDetails(rec, 409, Conflict, "x", "", nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := raw["error"]["details"]; has {
+		t.Fatalf("details present without figures: %s", rec.Body.String())
+	}
+	for _, code := range []string{TeamTokensInsufficient, ExceedsMax, NothingToTakeBack, SettingChanged, KindUnavailable,
+		HasTeamMembers, HierarchyCycle, HierarchyTooDeep, NotAManager, NoOwnTokens} {
+		if Status(code) != http.StatusConflict {
+			t.Errorf("Status(%s) = %d, want 409", code, Status(code))
+		}
+	}
+}

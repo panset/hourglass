@@ -1,0 +1,6 @@
+2026-12-07 Read brief, INTENT, RULES, REVERIFY N1, task 21 brief/result. Baseline git status --short | shasum = b3f5b9d7286213f34fe73dadd66fea7635a3696a. Next: read the fix code.
+2026-12-07 Read fix (service.go:975-1004), liveTransfer, CreditsNow, teamLedgerView, rollover (service.go:497, team.go TeamRollover). Wrote temp internal/ledger/zz_verify22_test.go: 7 variants, all pass. Next: API temp test (N1 repro, modes, views, audit, credits_now) and v1.6.1 rollover check.
+2026-12-07 Wrote temp internal/api/zz_verify22_api_test.go (N1 steps both modes, views, audit, credits_now, two levels up, v1.6.1 last-day removal + recorded rollover): all pass after fixing my own field path. Next: deliberate break of ExpireTeamTx.
+2026-12-07 Deliberate break (old 'left > 0 || !creditsNow' guard restored in ExpireTeamTx): 3 permanent tests + 8 of my temp tests red; restored from scratch copy, sha1 79fe3946 identical, green again. Next: full go build/vet/test, then ci.sh.
+2026-12-07 Moved temp tests to task folder as .txt (out of internal/). go build+vet OK; go test -count=1 -json ./...: 857 top-level + 1237 subtests pass, 0 fail. UPG4 allow-list: same 11 additive fields. Next: ./ci.sh > ci.log.
+2026-12-07 ci.sh exit 0 (41/41). git status sha unchanged. Wrote VERIFY-N1.md and RESULT.md. Done.

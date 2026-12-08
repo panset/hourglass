@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT
+# Integration scenario with a different webhook receiver port (E2E_RECEIVER_PORT): mounts a copy of
+# e2e/config.integration.yaml, written by e2e/run.sh with the port in the webhook URL changed. Test only.
+services:
+  hourglass:
+    volumes:
+      - ${E2E_INTEGRATION_CONFIG}:/etc/hourglass/config.yaml:ro

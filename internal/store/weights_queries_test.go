@@ -250,13 +250,13 @@ func TestNFR_Migration0008UpgradesVersion7DatabaseWithoutRewritingRows(t *testin
 	var ic string
 	s.sqldb.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&v)
 	s.sqldb.QueryRow(`PRAGMA integrity_check`).Scan(&ic)
-	if v != 8 || ic != "ok" {
+	if v != latestSchemaVersion() || ic != "ok" {
 		t.Fatalf("after upgrade: version %d, integrity %q", v, ic)
 	}
 	for _, tb := range tables {
 		after := dumpTable(t, s.sqldb, tb)
 		if tb == "schema_migrations" {
-			after = after[:len(after)-1] // the row for 0008 itself
+			after = after[:len(before[tb])] // the rows for 0008 and every later migration
 		}
 		if len(after) != len(before[tb]) {
 			t.Fatalf("%s: %d rows after, %d before", tb, len(after), len(before[tb]))

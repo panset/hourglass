@@ -33,8 +33,8 @@ export function mockApi(routes: Record<string, Handler | unknown>) {
   return { calls, fetchMock };
 }
 
-export function errorResponse(status: number, code: string, message: string, field?: string): Response {
-  return new Response(JSON.stringify({ error: { code, message, field } }), { status });
+export function errorResponse(status: number, code: string, message: string, field?: string, details?: unknown): Response {
+  return new Response(JSON.stringify({ error: { code, message, field, details } }), { status });
 }
 
 export const developerSession: Session = {

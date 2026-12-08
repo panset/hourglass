@@ -295,7 +295,12 @@ type v110Change struct {
 
 var (
 	// ext-feedback D100: display_name on each AdminUser.
-	addedAdminUsers = []string{"users[].display_name"}
+	addedAdminUsers = []string{"users[].display_name",
+		// manager roles (v1.7.0)
+		"users[].has_own_tokens", "users[].manager", "users[].team"}
+	// manager roles (v1.7.0): the fields GET /api/v1/me gains.
+	addedMe = []string{"has_own_tokens", "assigned_to_you_tokens", "taken_back_from_you_tokens", "manager", "team_tokens",
+		"latest_takeback", "manager_can_take_back_allowance"}
 	// design C2: the fields of the Setups list; setups-declutter D94(b): pricing.
 	addedSetupsList = []string{"reported_weights_enabled", "setups[].weight_source", "setups[].weight_attributes", "pricing"}
 	// and the admin block of a setup (design C2).
@@ -309,7 +314,7 @@ var (
 	// design C1: a ledger entry.
 	addedLedger = []string{"entries[].weight_min", "entries[].weight_max", "entries[].weight_sources"}
 	// design D1: the settings object.
-	addedSettings = []string{"settings.reported_weights"}
+	addedSettings = []string{"settings.reported_weights", "settings.manager_take_back"}
 	// design B4: the state route.
 	addedState = []string{"weights", "setups[].weight"}
 )
@@ -330,14 +335,14 @@ var v110Routes = map[string]v110Allowed{
 	"setups_admin":        {added: addedSetupsAdmin},
 	"setups_norole":       {},
 	"session_dev":         {ignore: []string{"csrf_token"}},
-	"me_dev":              {added: []string{"burning[].weight_source"}},
-	"me_dev2": {added: []string{"burning[].weight_source"}, changed: []v110Change{
+	"me_dev":              {added: append([]string{"burning[].weight_source"}, addedMe...)},
+	"me_dev2": {added: append([]string{"burning[].weight_source"}, addedMe...), changed: []v110Change{
 		{nameA3PreUpgradePolicyHold, "burn_per_hour_tokens", 14.5, 10.5, 1},
 		{nameA3PreUpgradePolicyHold, "burning[].tokens_per_hour", 6.5, 2.5, 1},
 		{nameA3PreUpgradePolicyHold, "burning[].weight", 3.25, 1.25, 1},
 	}},
-	"me_other":     {},
-	"me_admin":     {},
+	"me_other":     {added: addedMe},
+	"me_admin":     {added: addedMe},
 	"me_holds_dev": {added: addedHolds},
 	"me_holds_dev2": {added: addedHolds, changed: []v110Change{
 		{nameA3PreUpgradePolicyHold, "holds[].weight", 3.25, 1.25, 1},

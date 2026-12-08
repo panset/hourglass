@@ -182,6 +182,9 @@ func (s *Service) Acquire(ctx context.Context, userID, setupID int64) (Hold, err
 	if len(roles) == 0 || u.AuthSource == store.AuthLocal {
 		return Hold{}, refuse(CodeForbidden, "You are not allowed to acquire setups.")
 	}
+	if AcquireRoleBlock(roles) != "" { // MGR-1: a manager-only user cannot acquire
+		return Hold{}, refuse(CodeForbidden, "Your roles do not include acquiring setups.")
+	}
 
 	setup, err := st.GetSetup(ctx, setupID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -255,6 +258,23 @@ func (s *Service) Acquire(ctx context.Context, userID, setupID int64) (Hold, err
 // BlockLocalAdmin is the AcquireBlock reason of the local admin account, which
 // is an operator account and cannot hold setups (LED-1).
 const BlockLocalAdmin = "local_admin"
+
+// BlockNoAcquireRole is the AcquireRoleBlock reason of a user whose roles
+// do not include acquiring setups: they hold neither developer nor admin
+// (a manager-only user, MGR-1).
+const BlockNoAcquireRole = "no_acquire_role"
+
+// AcquireRoleBlock is the role rule of acquiring: "" when the role set
+// includes developer or admin (store.IsAcquirer), else BlockNoAcquireRole.
+// Acquire applies it after loading the user, and GET /api/v1/me applies it
+// before AcquireBlock, so the two cannot disagree. A user with no role at all
+// is refused earlier, as before.
+func AcquireRoleBlock(roles []string) string {
+	if store.IsAcquirer(roles) {
+		return ""
+	}
+	return BlockNoAcquireRole
+}
 
 // AcquireBlock is the rule that decides whether a user may acquire a setup,
 // apart from the setup itself: "" when allowed, else BlockLocalAdmin,

@@ -1,0 +1,621 @@
+// SPDX-License-Identifier: MIT
+
+package api
+
+// Temporary recorder, run only in the throwaway worktree of the tag v1.6.1
+// (commit 91982db). It builds the compatibility fixture of the manager-roles
+// work (UPG-4) and records what the v1.6.1 code writes and answers. The clock,
+// the ids and the secrets are fixed, so a second run writes identical files.
+// The test environment of v1.6.1 already has the database path option, so no
+// patch of testenv_test.go is needed.
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/panset/hourglass/internal/auth"
+	"github.com/panset/hourglass/internal/store"
+	"github.com/panset/hourglass/pkg/hourglass"
+)
+
+// recAdminHash is a fixed argon2id hash of the unit tests' own admin password
+// (testAdminPassword). HashPassword salts at random, so the recorder stores
+// this constant to make the database reproducible.
+const recAdminHash = "$argon2id$v=19$m=65536,t=3,p=4$ab/QzhiQLT9WdToLshVWbg$c2nEno0PNk3gZAoWwbT/+Lqr7JkpOSoCAM92coneTT0"
+
+// recSecret is the secret part of the fixture's service tokens, derived from a
+// label so that the recorder holds no token-shaped literal. It opens nothing
+// but the fixture database.
+func recSecret(label string) string {
+	sum := sha256.Sum256([]byte("upgrade-v1.6.1-fixture/" + label))
+	return hex.EncodeToString(sum[:])
+}
+
+// recSession stores a session with a fixed id for the user and returns it. Only
+// the id is fixed: the sessions are never written to a fixture (recNormalize
+// deletes them), and the recorded responses carry no session time.
+func recSession(b *backend, u store.User) sess {
+	raw := sha256.Sum256([]byte("upgrade-v1.6.1-fixture/session/" + u.Username + u.Name))
+	sum := sha256.Sum256(raw[:])
+	id := hex.EncodeToString(sum[:])
+	now := time.Now() // the auth service checks sessions against the wall clock
+	if err := b.st.CreateSession(uBg, id, u.ID, now, now.Add(time.Hour)); err != nil {
+		b.t.Fatal(err)
+	}
+	return sess{user: u, cookie: base64.RawURLEncoding.EncodeToString(raw[:]), csrf: b.auth.CSRFToken(id)}
+}
+
+// recAccount creates a service account and one token with a fixed secret.
+func recAccount(b *backend, name, description string, scopes ...string) (store.ServiceAccount, string) {
+	a, err := b.st.CreateServiceAccount(uBg, store.ServiceAccount{Name: name, Description: description, Scopes: scopes, Enabled: true}, b.clk.Now())
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	secret := recSecret(name)
+	tk, err := b.st.InsertServiceToken(uBg, a.ID, auth.HashServiceSecret(secret), nil, b.clk.Now())
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return a, auth.FormatServiceToken(tk.ID, secret)
+}
+
+func recRuntime() Runtime {
+	return Runtime{Provider: "reported", PressureSource: "reported", MeteringPolicy: "fake-policy",
+		ReportedProviderMaxAge: 10 * time.Minute, ReportedPressureMaxAge: 15 * time.Minute}
+}
+
+// recEnv is a backend as the upgrade tests start it.
+func recEnv(t *testing.T, start time.Time, loc *time.Location, dbPath, dbCopy string) *uenv {
+	t.Helper()
+	b := newBackend(t, backendOpts{start: start, loc: loc, dbPath: dbPath, dbCopy: dbCopy, runtime: recRuntime()})
+	b.prov.SetName("reported")
+	b.pressure.SetName("reported")
+	b.policy.SetFunc(recPolicy)
+	return &uenv{b}
+}
+
+// recPolicy meters every hold.
+func recPolicy(h hourglass.HoldState, _ hourglass.Snapshot) hourglass.Decision {
+	return hourglass.Decision{Meter: true, Reason: "test reason"}
+}
+
+func recAllocs(names ...string) []hourglass.Allocation {
+	var out []hourglass.Allocation
+	for _, n := range names {
+		out = append(out, hourglass.Allocation{ResourceName: n})
+	}
+	return out
+}
+
+func recJSON(rec *httptest.ResponseRecorder) any {
+	var v any
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		return rec.Body.String()
+	}
+	return v
+}
+
+// recNormalize makes the database file reproducible: the local admin's
+// creation time and password hash come from the wall clock and a random salt,
+// a token's last use, the migrations and the event outbox carry the wall
+// clock, and the sessions hold hashed ids of the recording. It also returns
+// the number of rows of each table.
+func recNormalize(t *testing.T, path string, adminCreated, tokenUsed time.Time) map[string]int {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE users SET created_at = ?, password_hash = ? WHERE auth_source = 'local'`,
+		store.FormatTime(adminCreated), recAdminHash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE service_tokens SET last_used_at = ? WHERE last_used_at IS NOT NULL`, store.FormatTime(tokenUsed)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE schema_migrations SET applied_at = ?`, store.FormatTime(adminCreated)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM event_deliveries`); err != nil {
+		t.Fatal(err)
+	}
+	// CreateSetup inserts a setup's labels in map order; store them in key order.
+	lrows, err := db.Query(`SELECT setup_id, key, value FROM setup_labels ORDER BY setup_id, key`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type lab struct {
+		id         int64
+		key, value string
+	}
+	var labs []lab
+	for lrows.Next() {
+		var l lab
+		_ = lrows.Scan(&l.id, &l.key, &l.value)
+		labs = append(labs, l)
+	}
+	lrows.Close()
+	if _, err := db.Exec(`DELETE FROM setup_labels`); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range labs {
+		if _, err := db.Exec(`INSERT INTO setup_labels (setup_id, key, value) VALUES (?, ?, ?)`, l.id, l.key, l.value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`DELETE FROM sessions`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for rows.Next() {
+		var n string
+		_ = rows.Scan(&n)
+		names = append(names, n)
+	}
+	rows.Close()
+	counts := map[string]int{}
+	for _, n := range names {
+		var c int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM "` + n + `"`).Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		counts[n] = c
+	}
+	if _, err := db.Exec(`VACUUM`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		t.Fatal(err)
+	}
+	return counts
+}
+
+// recAdd adds pre-approvals through the admin route and fails on any error.
+func recAdd(e *uenv, adm *usess, roles string, emails ...string) {
+	e.t.Helper()
+	rec := e.post("/api/v1/admin/preapprovals", adm, addBody(emails, roles))
+	if rec.Code != 200 && rec.Code != 201 {
+		e.t.Fatalf("preapproval: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestRecordUpgradeFixtureV161(t *testing.T) {
+	out := os.Getenv("RECORD_DIR")
+	if out == "" {
+		t.Skip("RECORD_DIR not set")
+	}
+	_ = os.MkdirAll(out, 0o755)
+	berlin, _ := time.LoadLocation("Europe/Berlin")
+	start := time.Date(2026, 9, 28, 21, 0, 0, 0, time.UTC) // 23:00 local, 2026-09
+	dbp := filepath.Join(t.TempDir(), "api.db")
+	e := recEnv(t, start, berlin, dbp, "")
+	adm := e.adminSess()
+
+	// Settings that differ from the defaults.
+	e.setting("default_allowance", `250`)
+	e.setting("enforcement", `true`)
+	e.setting("default_weight", `1.25`)
+	e.setting("display_label_keys", `["tier","zone"]`)
+	e.setting("max_holds_per_user", `4`)
+	e.setting("reported_weights", `{"enabled":true,"min":0.5,"max":20,"max_age":"15m"}`)
+	// Rate rules: slow ones, so that a month of holds does not exhaust 250 tokens.
+	if err := e.st.ReplaceRules(uBg, "rate", []store.Rule{
+		{Selector: "tier=gold", Value: 0.5}, {Selector: "memory-gb=64", Value: 0.25}, {Selector: "tier=free", Value: 0},
+	}, nil, e.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	s1 := e.setup("lab-01", true, map[string]string{"tier": "gold", "memory-gb": "64"})
+	s2 := e.setup("lab-02", true, map[string]string{"tier": "free"})
+	s3 := e.setup("lab-03", true, map[string]string{"memory-gb": "64", "zone": "east"})
+	s4 := e.setup("lab-04", true, map[string]string{"zone": "west"})
+	e.setup("lab-05", false, map[string]string{"tier": "gold"}) // disabled
+	s6 := e.setup("lab-06", true, map[string]string{})          // never held in the recording
+
+	// Users. Invented people at example.test (RFC 2606).
+	ana := e.dev("ana", store.RoleDeveloper)
+	ben := e.dev("ben", store.RoleDeveloper)
+	cara := e.dev("cara", store.RoleDeveloper, store.RoleAdmin)
+	dmitri := e.dev("dmitri", store.RoleAdmin)
+	elena := e.pending("elena") // active, no role
+	farid := e.newUser("farid", store.StatusPending)
+	gita := e.newUser("gita", store.StatusPending)
+	if rec := e.post("/api/v1/admin/users/"+uItoa(gita.user.ID)+"/reject", &adm, ""); rec.Code != 200 {
+		t.Fatalf("reject: %d %s", rec.Code, rec.Body)
+	}
+	nadia := e.dev("nadia", store.RoleDeveloper)
+	omar := e.dev("omar", store.RoleDeveloper)
+
+	// Pre-approvals: one used by a sign-in (a pending user whose email matches),
+	// one unused.
+	recAdd(e, &adm, `["developer"]`, "tomas@northwind.example.test")
+	recAdd(e, &adm, `["developer","admin"]`, "unused.person@northwind.example.test")
+	tomas := e.newUser("tomas", store.StatusPending)
+	if ok, err := e.pre.ApplyPreapproval(uBg, tomas.user.ID, "tomas@northwind.example.test"); err != nil || !ok {
+		t.Fatalf("apply pre-approval: %v %v", ok, err)
+	}
+
+	// Service accounts with fixed secrets.
+	reporter, reporterTok := recAccount(e.backend, "reporter", "reports pressure and deployments", auth.Scopes()...)
+	viewer, viewerTok := recAccount(e.backend, "viewer", "reads the state", auth.ScopeStateRead)
+
+	// September: holds meter; grants; a release requested and still deployed;
+	// one released.
+	e.prov.SetAllocations(recAllocs("lab-01", "lab-02", "lab-03", "lab-04")...)
+	h1 := e.acquire(&ana, s1)
+	h2 := e.acquire(&ana, s2)
+	h3 := e.acquire(&ben, s3)
+	h4 := e.acquire(&ben, s4)
+	e.poll()
+	for i := 0; i < 6; i++ {
+		e.step(5 * time.Minute)
+	}
+	if _, err := e.led.Grant(uBg, e.admin.ID, ana.user.ID, 100000, "september top-up"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 6; i++ {
+		e.step(5 * time.Minute)
+	}
+	// nadia ends September overdrawn: the close writes a carryover.
+	if _, err := e.led.Grant(uBg, e.admin.ID, nadia.user.ID, -400000, "september correction"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.post("/api/v1/holds/"+uItoa(h4)+"/release", &ben, ""); rec.Code != 202 {
+		t.Fatalf("release: %d %s", rec.Code, rec.Body)
+	}
+	e.prov.SetAllocations(recAllocs("lab-01", "lab-02", "lab-03")...)
+	e.step(5 * time.Minute) // completes the release of h4
+	e.step(5 * time.Minute)
+	if rec := e.post("/api/v1/holds/"+uItoa(h3)+"/release", &ben, ""); rec.Code != 202 {
+		t.Fatalf("release: %d %s", rec.Code, rec.Body)
+	}
+	e.step(5 * time.Minute) // h3 stays deployed: a pending release
+
+	// October: the rollover of September (expiry, carryover, allowance).
+	e.clk.Advance(4*24*time.Hour + 2*time.Hour)
+	e.poll()
+	for i := 0; i < 4; i++ {
+		e.step(5 * time.Minute)
+	}
+	if _, err := e.led.Reset(uBg, e.admin.ID, nadia.user.ID, "october fresh start"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.led.Grant(uBg, e.admin.ID, omar.user.ID, 20000, "october bonus"); err != nil {
+		t.Fatal(err)
+	}
+	// ben ends October overdrawn (a carryover into November).
+	if _, err := e.led.Grant(uBg, e.admin.ID, ben.user.ID, -300000, "october correction"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		e.step(5 * time.Minute)
+	}
+	e.clk.Advance(10*24*time.Hour + 3*time.Hour)
+	e.poll()
+	for i := 0; i < 3; i++ {
+		e.step(5 * time.Minute)
+	}
+
+	// November: the rollover of October; days of metering; the clock ends on
+	// 2026-11-12, so September and October are older than seven days.
+	e.clk.Advance(23*24*time.Hour + 7*time.Hour)
+	e.poll()
+	for i := 0; i < 4; i++ {
+		e.step(5 * time.Minute)
+	}
+	if _, err := e.led.Grant(uBg, e.admin.ID, ana.user.ID, 15000, "november top-up"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		e.step(5 * time.Minute)
+	}
+	e.clk.Advance(7*24*time.Hour + 4*time.Hour)
+	e.poll()
+	for i := 0; i < 3; i++ {
+		e.step(5 * time.Minute)
+	}
+	// Compaction of every day older than seven days (September and October);
+	// the November rows stay raw debits.
+	compacted := 0
+	for i := 0; i < 100; i++ {
+		s, err := e.led.CompactDue(uBg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		compacted += s.Replaced
+		if s.Replaced == 0 && !s.More {
+			break
+		}
+	}
+	if compacted == 0 {
+		t.Fatal("nothing was compacted")
+	}
+	now := e.clk.Now()
+
+	// The stored reports, at the recorded time.
+	if rec := e.serveService("PUT", "/api/v1/integration/pressure", reporterTok, `{"value":0.8}`); rec.Code != 200 {
+		t.Fatalf("pressure report: %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.serveService("PUT", "/api/v1/integration/deployments", reporterTok,
+		`{"deployments":[{"setup":"lab-01"},{"setup":"lab-02"},{"setup":"lab-03"},{"setup":"lab-99"}]}`); rec.Code != 200 {
+		t.Fatalf("deployments report: %d %s", rec.Code, rec.Body)
+	}
+
+	// Facts read through the store.
+	users := []store.User{e.admin, ana.user, ben.user, cara.user, dmitri.user, elena.user, farid.user, gita.user, nadia.user, omar.user, tomas.user}
+	bal, sums := map[string]int64{}, map[string]int64{}
+	for _, u := range users {
+		cur, _ := e.st.GetUser(uBg, u.ID)
+		bal[uItoa(u.ID)] = cur.BalanceMT
+		for _, p := range []string{"2026-09", "2026-10", "2026-11"} {
+			s, err := e.st.SumLedger(uBg, u.ID, p, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			sums[uItoa(u.ID)+"/"+p] = s
+		}
+	}
+	ch, err := e.st.HoldCharges(uBg, []int64{h1, h2, h3, h4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	charges := map[string]int64{}
+	for k, v := range ch {
+		charges[uItoa(k)] = v
+	}
+	e.st.Close()
+	if _, err := os.Stat(dbp + "-wal"); err == nil {
+		t.Fatal("a WAL file is left; the copy would be incomplete")
+	}
+	counts := recNormalize(t, dbp, start.Add(-time.Hour), now)
+	dbBytes, err := os.ReadFile(dbp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "hourglass.sqlite3"), dbBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	seq, maxID := recLedgerSeq(t, dbBytes)
+
+	facts := map[string]any{"balances_mt": bal, "period_sums_mt": sums, "hold_charges_mt": charges,
+		"hold_ids": map[string]int64{"ana/lab-01": h1, "ana/lab-02": h2, "ben/lab-03": h3, "ben/lab-04": h4},
+		"user_ids": map[string]int64{"admin": e.admin.ID, "ana": ana.user.ID, "ben": ben.user.ID, "cara": cara.user.ID,
+			"dmitri": dmitri.user.ID, "elena": elena.user.ID, "farid": farid.user.ID, "gita": gita.user.ID,
+			"nadia": nadia.user.ID, "omar": omar.user.ID, "tomas": tomas.user.ID},
+		"user_kinds": map[string]string{"admin": "local admin", "ana": "developer", "ben": "developer", "cara": "developer and admin",
+			"dmitri": "admin only", "elena": "active, no role", "farid": "pending", "gita": "rejected",
+			"nadia": "developer, September overdrawn (carryover), reset in October", "omar": "developer",
+			"tomas": "developer, signed in through a pre-approval"},
+		"setup_ids":           map[string]int64{"lab-01": s1, "lab-02": s2, "lab-03": s3, "lab-04": s4, "lab-06": s6},
+		"service_account_ids": map[string]int64{"reporter": reporter.ID, "viewer": viewer.ID},
+		"ledger_sqlite_sequence": seq, "ledger_max_id": maxID,
+		"compacted_rows_replaced": compacted,
+		"rows_per_table":          counts}
+
+	recordResponsesV161(t, out, dbBytes, now, berlin, facts, users, reporterTok, viewerTok)
+	recordRollover(t, out, dbBytes, now, berlin, users)
+}
+
+// recCaller sends the requests of a phase and keeps what came back.
+type recCaller struct {
+	t       *testing.T
+	b       *uenv
+	entries []any
+}
+
+func (c *recCaller) call(name, principal string, s *sess, token, method, path, body string) any {
+	c.t.Helper()
+	var rec *httptest.ResponseRecorder
+	if token != "" {
+		rec = c.b.serveService(method, path, token, body)
+	} else {
+		rec = c.b.serve(method, path, s, method != "GET", body)
+	}
+	var reqBody any
+	if body != "" {
+		if err := json.Unmarshal([]byte(body), &reqBody); err != nil {
+			reqBody = body
+		}
+	}
+	got := recJSON(rec)
+	c.entries = append(c.entries, map[string]any{"name": name, "principal": principal,
+		"request": map[string]any{"method": method, "path": path, "body": reqBody},
+		"status":  rec.Code, "response": got})
+	return got
+}
+
+func recLedgerSeq(t *testing.T, db []byte) (seq, maxID int64) {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "seq.db")
+	if err := os.WriteFile(p, db, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h, err := sql.Open("sqlite", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if err := h.QueryRow(`SELECT seq FROM sqlite_sequence WHERE name = 'ledger'`).Scan(&seq); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.QueryRow(`SELECT MAX(id) FROM ledger`).Scan(&maxID); err != nil {
+		t.Fatal(err)
+	}
+	return seq, maxID
+}
+
+func recordResponsesV161(t *testing.T, out string, db []byte, now time.Time, loc *time.Location, facts map[string]any,
+	users []store.User, reporterTok, viewerTok string) {
+	t.Helper()
+	copyPath := filepath.Join(t.TempDir(), "copy.db")
+	if err := os.WriteFile(copyPath, db, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e := recEnv(t, now, loc, "", copyPath)
+	byName := map[string]store.User{}
+	for _, u := range users {
+		byName[strings.TrimSuffix(u.Email, "@example.test")] = u
+	}
+	local := e.admin
+	sessOf := func(name string) sess { return recSession(e.backend, byName[name]) }
+	adm := recSession(e.backend, local)
+	ana, ben, cara, dmitri, elena, farid, gita, nadia, omar :=
+		sessOf("ana"), sessOf("ben"), sessOf("cara"), sessOf("dmitri"), sessOf("elena"), sessOf("farid"), sessOf("gita"),
+		sessOf("nadia"), sessOf("omar")
+	c := &recCaller{t: t, b: e}
+
+	type who struct {
+		name, kind string
+		s          *sess
+	}
+	principals := []who{{"admin", "local admin", &adm}, {"ana", "developer (holder)", &ana}, {"ben", "developer (holder, pending release)", &ben},
+		{"cara", "developer and admin", &cara}, {"dmitri", "admin only", &dmitri}, {"elena", "active, no role", &elena},
+		{"farid", "pending", &farid}, {"gita", "rejected", &gita}, {"nadia", "developer (carryover, reset)", &nadia},
+		{"omar", "developer", &omar}}
+	// Every user-facing GET, for every principal.
+	for _, p := range principals {
+		c.call("session_"+p.name, p.kind, p.s, "", "GET", "/api/v1/session", "")
+		c.call("me_"+p.name, p.kind, p.s, "", "GET", "/api/v1/me", "")
+		c.call("me_usage_"+p.name, p.kind, p.s, "", "GET", "/api/v1/me/usage", "")
+		c.call("me_holds_"+p.name, p.kind, p.s, "", "GET", "/api/v1/me/holds", "")
+		c.call("me_ledger_"+p.name, p.kind, p.s, "", "GET", "/api/v1/me/ledger", "")
+		c.call("setups_"+p.name, p.kind, p.s, "", "GET", "/api/v1/setups", "")
+		c.call("pressure_"+p.name, p.kind, p.s, "", "GET", "/api/v1/pressure", "")
+	}
+	for _, p := range principals[1:] {
+		if p.name == "ana" || p.name == "ben" || p.name == "nadia" {
+			c.call("me_ledger_day_"+p.name, p.kind, p.s, "", "GET", "/api/v1/me/ledger?rollup=day", "")
+			c.call("me_ledger_sep_"+p.name, p.kind, p.s, "", "GET", "/api/v1/me/ledger?period=2026-09", "")
+			c.call("me_ledger_oct_"+p.name, p.kind, p.s, "", "GET", "/api/v1/me/ledger?period=2026-10", "")
+		}
+	}
+	c.call("setups_ana_selector", "developer (holder)", &ana, "", "GET", "/api/v1/setups?selector=tier%3Dgold", "")
+	// Every admin GET, for the admin kinds, and a refusal for the others.
+	adminGets := []struct{ name, path string }{
+		{"admin_users", "/api/v1/admin/users"}, {"admin_preapprovals", "/api/v1/admin/preapprovals"},
+		{"admin_rules", "/api/v1/admin/rules"}, {"admin_settings", "/api/v1/admin/settings"},
+		{"admin_collector", "/api/v1/admin/collector"}, {"admin_service_accounts", "/api/v1/admin/service-accounts"},
+		{"admin_audit", "/api/v1/admin/audit"},
+	}
+	var set any
+	for _, g := range adminGets {
+		got := c.call(g.name, "admin", &adm, "", "GET", g.path, "")
+		if g.name == "admin_settings" {
+			set = got
+		}
+		c.call(g.name+"_cara", "developer and admin", &cara, "", "GET", g.path, "")
+		c.call(g.name+"_dmitri", "admin only", &dmitri, "", "GET", g.path, "")
+		c.call(g.name+"_ana", "developer", &ana, "", "GET", g.path, "")
+		c.call(g.name+"_elena", "active, no role", &elena, "", "GET", g.path, "")
+	}
+	c.call("integration_state_reporter", "service account, every scope", nil, reporterTok, "GET", "/api/v1/integration/state", "")
+	c.call("integration_state_viewer", "service account, state:read only", nil, viewerTok, "GET", "/api/v1/integration/state", "")
+	c.call("integration_state_anonymous", "no credential", nil, "", "GET", "/api/v1/integration/state", "")
+
+	// Writes, last: they change the copy. The bodies are what the v1.6.1 UI
+	// sends: the nine settings keys, roles without known_roles, a grant without
+	// kind.
+	body, _ := json.Marshal(set.(map[string]any)["settings"])
+	c.call("admin_settings_put", "admin", &adm, "", "PUT", "/api/v1/admin/settings", string(body))
+	c.call("admin_settings_put_ana", "developer", &ana, "", "PUT", "/api/v1/admin/settings", string(body))
+	c.call("admin_settings_after_put", "admin", &adm, "", "GET", "/api/v1/admin/settings", "")
+	c.call("admin_roles_put_elena", "admin", &adm, "", "PUT", "/api/v1/admin/users/"+uItoa(byName["elena"].ID)+"/roles", `{"roles":["developer"]}`)
+	c.call("admin_roles_put_farid", "admin", &adm, "", "PUT", "/api/v1/admin/users/"+uItoa(byName["farid"].ID)+"/roles", `{"roles":["developer"]}`)
+	c.call("admin_roles_put_omar_admin", "admin", &adm, "", "PUT", "/api/v1/admin/users/"+uItoa(byName["omar"].ID)+"/roles", `{"roles":["developer","admin"]}`)
+	c.call("admin_roles_put_omar_back", "admin", &adm, "", "PUT", "/api/v1/admin/users/"+uItoa(byName["omar"].ID)+"/roles", `{"roles":["developer"]}`)
+	c.call("admin_grant_omar", "admin", &adm, "", "POST", "/api/v1/admin/users/"+uItoa(byName["omar"].ID)+"/grants", `{"amount_tokens":10,"reason":"recorded grant"}`)
+	c.call("admin_grant_omar_negative", "admin", &adm, "", "POST", "/api/v1/admin/users/"+uItoa(byName["omar"].ID)+"/grants", `{"amount_tokens":-5,"reason":"recorded negative grant"}`)
+	c.call("admin_reset_nadia", "admin", &adm, "", "POST", "/api/v1/admin/users/"+uItoa(byName["nadia"].ID)+"/reset", `{"reason":"recorded reset"}`)
+	c.call("admin_preapproval_add", "admin", &adm, "", "POST", "/api/v1/admin/preapprovals", addBody([]string{"new.person@northwind.example.test"}, `["developer"]`))
+	sid := facts["setup_ids"].(map[string]int64)
+	hid := facts["hold_ids"].(map[string]int64)
+	c.call("setup_acquire_omar", "developer", &omar, "", "POST", "/api/v1/setups/"+uItoa(sid["lab-04"])+"/acquire", "")
+	c.call("setup_acquire_elena", "developer (just given the role)", &elena, "", "POST", "/api/v1/setups/"+uItoa(sid["lab-06"])+"/acquire", "")
+	c.call("hold_release_ana", "developer (holder)", &ana, "", "POST", "/api/v1/holds/"+uItoa(hid["ana/lab-02"])+"/release", "")
+	c.call("me_after_writes_omar", "developer", &omar, "", "GET", "/api/v1/me", "")
+	c.call("me_ledger_after_writes_omar", "developer", &omar, "", "GET", "/api/v1/me/ledger", "")
+	c.call("admin_users_after_writes", "admin", &adm, "", "GET", "/api/v1/admin/users", "")
+	c.call("admin_audit_after_writes", "admin", &adm, "", "GET", "/api/v1/admin/audit", "")
+
+	doc := map[string]any{"recorded_from": "v1.6.1", "commit": "91982db", "schema_version": 8, "now": now.UTC().Format(time.RFC3339Nano),
+		"timezone": loc.String(), "facts": facts,
+		"runtime": map[string]any{"provider": "reported", "pressure_source": "reported", "metering_policy": "fake-policy",
+			"reported_provider_max_age": "10m", "reported_pressure_max_age": "15m"},
+		"responses": c.entries}
+	writeJSONFile(t, filepath.Join(out, "responses.json"), doc)
+}
+
+// recordRollover runs the v1.6.1 rollover into the next month on a copy of the
+// database and writes the rows it appends.
+func recordRollover(t *testing.T, out string, db []byte, now time.Time, loc *time.Location, users []store.User) {
+	t.Helper()
+	copyPath := filepath.Join(t.TempDir(), "copy.db")
+	if err := os.WriteFile(copyPath, db, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, maxID := recLedgerSeq(t, db)
+	e := recEnv(t, now, loc, "", copyPath)
+	e.clk.Advance(24 * 24 * time.Hour) // into December
+	closed, err := e.led.RolloverDue(uBg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []any
+	for _, u := range users {
+		for _, p := range []string{"2026-11", "2026-12"} {
+			rs, err := e.st.ListLedger(uBg, u.ID, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range rs {
+				if r.ID > maxID {
+					rows = append(rows, map[string]any{"id": r.ID, "user_id": r.UserID, "period": r.Period, "type": r.Type,
+						"amount_mt": r.AmountMT, "hold_id": r.HoldID, "reason": r.Reason, "created_at": r.CreatedAt.UTC().Format(time.RFC3339Nano)})
+				}
+			}
+		}
+	}
+	sortRows(rows)
+	bal := map[string]int64{}
+	for _, u := range users {
+		cur, _ := e.st.GetUser(uBg, u.ID)
+		bal[uItoa(u.ID)] = cur.BalanceMT
+	}
+	doc := map[string]any{"recorded_from": "v1.6.1", "commit": "91982db", "clock": e.clk.Now().UTC().Format(time.RFC3339Nano),
+		"timezone": loc.String(), "periods_closed": closed, "ledger_rows_written": rows, "balances_after_mt": bal}
+	writeJSONFile(t, filepath.Join(out, "rollover.json"), doc)
+}
+
+func sortRows(rows []any) {
+	for i := 1; i < len(rows); i++ {
+		for j := i; j > 0 && rows[j].(map[string]any)["id"].(int64) < rows[j-1].(map[string]any)["id"].(int64); j-- {
+			rows[j], rows[j-1] = rows[j-1], rows[j]
+		}
+	}
+}
+
+func writeJSONFile(t *testing.T, path string, v any) {
+	t.Helper()
+	bs, err := json.MarshalIndent(v, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(bs, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -41,6 +41,9 @@ type permActor struct {
 	// svc is set for a service account: it sends a bearer token and no
 	// session. Outside /api/v1/integration/ it is anonymous (SVC-1).
 	svc string
+	// manager is set for an actor with the manager role (MGR-1): alone
+	// (class manager) or next to developer (class developer).
+	manager bool
 }
 
 // Service-account actors (SVC-8).
@@ -49,17 +52,27 @@ const (
 	svcUnscoped = "unscoped" // holds every scope except the route's
 )
 
-// Spec columns an actor falls under (the Manager column is out of scope for v1).
+// Spec columns an actor falls under. The Manager column (manager roles,
+// MGR-1) is set in this test, not read from docs/SPEC.md (D115).
 const (
 	classNone       = ""           // anonymous
 	classUnassigned = "unassigned" // pending, rejected, roles removed
 	classDeveloper  = "developer"
-	classAdmin      = "admin" // OIDC admin and the local admin
+	classAdmin      = "admin"   // OIDC admin and the local admin
+	classManager    = "manager" // the manager role alone: no own tokens, cannot acquire
 )
 
 func (a permActor) signedIn() bool { return a.s != nil }
-func (a permActor) hasRole() bool  { return a.class == classDeveloper || a.class == classAdmin }
-func (a permActor) isAdmin() bool  { return a.class == classAdmin }
+func (a permActor) hasRole() bool {
+	return a.class == classDeveloper || a.class == classAdmin || a.class == classManager
+}
+func (a permActor) isAdmin() bool { return a.class == classAdmin }
+
+// acquirer: the actor can acquire setups and has own tokens (developer or
+// admin, not the local admin).
+func (a permActor) acquirer() bool {
+	return a.signedIn() && !a.localAdmin && (a.class == classDeveloper || a.class == classAdmin)
+}
 
 // Actor names, used as subtest names.
 const (
@@ -73,6 +86,8 @@ const (
 	actLocalFirst = "Local_admin_before_password_change"
 	actSvcScoped  = "Service_account_with_scope"
 	actSvcNoScope = "Service_account_without_scope"
+	actManager    = "Manager_only"
+	actManagerDev = "Manager_and_developer"
 )
 
 // Markers seeded into data the role-less actors must never see.
@@ -87,6 +102,8 @@ type permFix struct {
 	// other scope (the "without the scope" actor of SVC-8)
 	svcAll     svcAccount
 	svcWithout map[string]svcAccount
+	// teamTarget is a manager the admin team probes act on.
+	teamTarget sess
 }
 
 func newPermFix(t *testing.T) *permFix {
@@ -112,6 +129,8 @@ func newPermFix(t *testing.T) *permFix {
 	}
 	dev := b.newUser("dev-user", store.StatusActive, store.RoleDeveloper)
 	adm := b.newUser("admin-user", store.StatusActive, store.RoleAdmin)
+	mgr := b.newUser("manager-user", store.StatusActive, store.RoleManager)
+	mgrDev := b.newUser("manager-dev-user", store.StatusActive, store.RoleDeveloper, store.RoleManager)
 	local := b.session(b.admin)
 	f.actors = []permActor{
 		{name: actAnonymous, class: classNone},
@@ -124,7 +143,10 @@ func newPermFix(t *testing.T) *permFix {
 		{name: actLocalFirst, s: &local, class: classAdmin, localAdmin: true, mustChange: true},
 		{name: actSvcScoped, class: classNone, svc: svcScoped},
 		{name: actSvcNoScope, class: classNone, svc: svcUnscoped},
+		{name: actManager, s: &mgr, class: classManager, manager: true},
+		{name: actManagerDev, s: &mgrDev, class: classDeveloper, manager: true},
 	}
+	f.teamTarget = b.newUser("team-target-manager", store.StatusActive, store.RoleManager)
 	f.svcAll = b.mintServiceAccount("perm-svc-all", allScopes()...)
 	f.svcWithout = map[string]svcAccount{"": b.mintServiceAccount("perm-svc-none")}
 	for _, sc := range allScopes() {
@@ -269,7 +291,9 @@ var probeOps = map[string]bool{
 	"issueServiceToken": true, "revokeServiceToken": true,
 	"listPreapprovals": true, "addPreapprovals": true, "deletePreapproval": true,
 	"reportPressure": true, "reportDeployments": true, "getIntegrationState": true, "serviceReleaseHold": true,
-	"reportWeights": true,
+	"reportWeights": true, "getTeam": true, "listTeamLedger": true, "createTeamAssignment": true,
+	"createTeamTakeback": true, "setUserManager": true, "listAdminTeams": true, "listAdminTeamLedger": true,
+	"addTeamMembers": true, "setTeamMonthlyTokens": true,
 }
 
 const permSettingsBody = `{"default_weight":1,"display_label_keys":["tier"],` +
@@ -330,7 +354,7 @@ func (f *permFix) probe(op string, a permActor, mode probeMode) permProbe {
 	case "acquireSetup":
 		return permProbe{method: "POST", path: "/api/v1/setups/" + id(f.newSetup(true)) + "/acquire"}
 	case "releaseHold":
-		own := a.signedIn() && !a.localAdmin && a.hasRole()
+		own := a.acquirer()
 		switch {
 		case mode == modeForce:
 			return permProbe{method: "POST", path: "/api/v1/holds/" + id(f.victimHold()) + "/release", body: `{"force":true,"reason":"permissions test"}`}
@@ -403,9 +427,63 @@ func (f *permFix) probe(op string, a permActor, mode probeMode) permProbe {
 			body: `{"reason":"permissions test"}`, scope: auth.ScopeHoldsRelease}
 	case "reportWeights":
 		return permProbe{method: "PUT", path: "/api/v1/integration/weights", body: `{"weights":[]}`, scope: auth.ScopeWeightsWrite}
+	// Manager roles: a manager actor gets a fresh team member and team tokens,
+	// so its request is valid; anyone else names the victim.
+	case "getTeam":
+		return permProbe{method: "GET", path: "/api/v1/team"}
+	case "listTeamLedger":
+		return permProbe{method: "GET", path: "/api/v1/team/ledger"}
+	case "createTeamAssignment":
+		member := f.teamMember(a, 0)
+		return permProbe{method: "POST", path: "/api/v1/team/assignments",
+			body: fmt.Sprintf(`{"user_id":%d,"kind":"own","amount_tokens":1,"reason":"permissions test"}`, member)}
+	case "createTeamTakeback":
+		member := f.teamMember(a, 1000)
+		return permProbe{method: "POST", path: "/api/v1/team/takebacks",
+			body: fmt.Sprintf(`{"user_id":%d,"kind":"own","amount_tokens":1,"reason":"permissions test"}`, member)}
+	case "setUserManager":
+		u := f.newUser(fmt.Sprintf("placed-%d", f.uniq()), store.StatusActive, store.RoleDeveloper)
+		return permProbe{method: "PUT", path: "/api/v1/admin/users/" + id(u.user.ID) + "/manager",
+			body: fmt.Sprintf(`{"manager_id":%d,"expected_manager_id":null}`, f.teamTarget.user.ID)}
+	case "listAdminTeams":
+		return permProbe{method: "GET", path: "/api/v1/admin/teams"}
+	case "listAdminTeamLedger":
+		return permProbe{method: "GET", path: "/api/v1/admin/teams/" + id(f.teamTarget.user.ID) + "/ledger"}
+	case "addTeamMembers":
+		u := f.newUser(fmt.Sprintf("added-%d", f.uniq()), store.StatusActive, store.RoleDeveloper)
+		return permProbe{method: "POST", path: "/api/v1/admin/teams/" + id(f.teamTarget.user.ID) + "/members",
+			body: fmt.Sprintf(`{"people":[{"user_id":%d,"expected_manager_id":null}]}`, u.user.ID)}
+	case "setTeamMonthlyTokens":
+		return permProbe{method: "PUT", path: "/api/v1/admin/teams/" + id(f.teamTarget.user.ID) + "/monthly-tokens", body: `{"amount_tokens":10}`}
 	}
 	f.t.Fatalf("no probe for operation %q", op)
 	return permProbe{}
+}
+
+// teamMember returns a fresh developer in the team of a manager actor, with 2
+// team tokens granted to the manager and assignedMT already assigned to the
+// member by the manager (so a take-back of 1 token is valid). For any other
+// actor it returns the victim, whom nobody's team holds.
+func (f *permFix) teamMember(a permActor, assignedMT int64) int64 {
+	f.t.Helper()
+	if !a.manager || !a.signedIn() {
+		return f.victim.user.ID
+	}
+	ctx := context.Background()
+	m := a.s.user.ID
+	u := f.newUser(fmt.Sprintf("member-%d", f.uniq()), store.StatusActive, store.RoleDeveloper)
+	if err := f.st.SetReportingLine(ctx, u.user.ID, m, nil, f.clk.Now()); err != nil {
+		f.t.Fatal(err)
+	}
+	if _, err := f.led.GrantTeam(ctx, f.admin.ID, m, 2000, "permissions test"); err != nil {
+		f.t.Fatal(err)
+	}
+	if assignedMT > 0 {
+		if _, err := f.led.Assign(ctx, m, u.user.ID, "own", assignedMT, ""); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	return u.user.ID
 }
 
 // victimHold returns a fresh hold of the marked victim.
@@ -478,6 +556,18 @@ func gateDenial(r Route, a permActor) *permDenial {
 		case !a.hasRole():
 			return deny(apierr.NoRole)
 		case !a.isAdmin():
+			return deny(apierr.Forbidden)
+		case a.mustChange:
+			return deny(apierr.PasswordChangeRequired)
+		}
+		return nil
+	case AccessManager:
+		switch {
+		case !a.signedIn():
+			return deny(apierr.Unauthenticated)
+		case !a.hasRole():
+			return deny(apierr.NoRole)
+		case !a.manager:
 			return deny(apierr.Forbidden)
 		case a.mustChange:
 			return deny(apierr.PasswordChangeRequired)
@@ -603,22 +693,24 @@ func permContainsMarker(rec *httptest.ResponseRecorder) string {
 type capRow struct {
 	name                         string // the spec's wording
 	unassigned, developer, admin bool   // the spec's Yes/No cells
-	ops                          []string
-	force                        bool // release probes are forced releases
-	pageOnly                     bool // the row is about the not-authorized page (checked on the session body)
-	noV1Route                    bool // a Manager-only capability: no v1 route may exist
+	// manager is the Manager cell (MGR-1). It is set here, not parsed from
+	// docs/SPEC.md, whose Manager column predates manager roles (D115).
+	manager  bool
+	ops      []string
+	force    bool // release probes are forced releases
+	pageOnly bool // the row is about the not-authorized page (checked on the session body)
 }
 
 // capMatrix has one row per capability row of docs/SPEC.md "Roles and
 // permissions", in the spec's order. Every route of Routes() appears in at
 // least one row or in permExtraCover.
 var capMatrix = []capRow{
-	{name: "Sign in", unassigned: true, developer: true, admin: true,
+	{name: "Sign in", unassigned: true, developer: true, admin: true, manager: true,
 		ops: []string{"oidcStart", "oidcCallback", "localSignIn", "logout", "getSession", "getHealth", "getAuthMethods"}},
 	{name: `See the "not authorized" page only`, unassigned: true, pageOnly: true, ops: []string{"getSession"}},
-	{name: "See own balance, current holds, history", developer: true, admin: true,
+	{name: "See own balance, current holds, history", developer: true, admin: true, manager: true,
 		ops: []string{"getMe", "listMyHolds", "listMyLedger", "getMyUsage"}},
-	{name: "See all setups, holders and holders' balances", developer: true, admin: true,
+	{name: "See all setups, holders and holders' balances", developer: true, admin: true, manager: true,
 		ops: []string{"listSetups", "getPressure"}},
 	{name: "Acquire and release a setup for self", developer: true, admin: true,
 		ops: []string{"acquireSetup", "releaseHold"}},
@@ -630,7 +722,8 @@ var capMatrix = []capRow{
 	{name: "Add, edit, delete setups", admin: true, ops: []string{"createSetup", "updateSetup", "deleteSetup"}},
 	{name: "Edit metering settings", admin: true,
 		ops: []string{"getSettings", "updateSettings", "getRules", "replaceRules", "getCollector", "listAudit"}},
-	{name: "See team usage, move tokens between team members", noV1Route: true},
+	{name: "See team usage, move tokens between team members", manager: true,
+		ops: []string{"getTeam", "listTeamLedger", "createTeamAssignment", "createTeamTakeback"}},
 }
 
 // permExtraCover lists routes no spec row names, with where they are covered.
@@ -663,6 +756,13 @@ var permExtraCover = map[string]string{
 	"listPreapprovals":  "TestPRE5_RoutesRefusedForEveryPrincipalButAnAdmin and the exhaustive test",
 	"addPreapprovals":   "TestPRE5_RoutesRefusedForEveryPrincipalButAnAdmin and the exhaustive test",
 	"deletePreapproval": "TestPRE5_RoutesRefusedForEveryPrincipalButAnAdmin and the exhaustive test",
+	// Teams, admin side (docs/design/manager-roles.md, MGR-2, MGR-4): admin
+	// only, like every user management route (D1: admins build the hierarchy).
+	"setUserManager":       "TestMGR2_ (MGR-2) and the exhaustive test",
+	"listAdminTeams":       "TestMGR2_ (MGR-2) and the exhaustive test",
+	"listAdminTeamLedger":  "TestMGR2_ (MGR-2) and the exhaustive test",
+	"addTeamMembers":       "TestMGR2_ (MGR-2) and the exhaustive test",
+	"setTeamMonthlyTokens": "TestMGR4_ (MGR-4) and the exhaustive test",
 }
 
 func routeOf(t *testing.T, op string) Route {
@@ -688,24 +788,31 @@ func cellAllowed(row capRow, r Route, a permActor) bool {
 	case a.mustChange:
 		return false // AUTH-7: nothing but the password change and sign-out
 	}
+	if a.manager && row.manager {
+		return true
+	}
 	switch a.class {
 	case classUnassigned:
 		return row.unassigned
 	case classDeveloper:
 		return row.developer
+	case classManager:
+		return row.manager
 	}
 	return row.admin
 }
 
 // ruleRefusal is a refusal by rule, past the access rules: the local admin
 // cannot hold setups (AUTH-8, LED-1), so it cannot acquire and has no hold of
-// its own to release; a developer cannot force-release (HOLD-2).
+// its own to release; a developer cannot force-release (HOLD-2); a
+// manager-only user cannot acquire (MGR-1) and so has no hold to release.
 func ruleRefusal(op string, mode probeMode, a permActor) (permDenial, bool) {
 	forbidden := permDenial{http.StatusForbidden, apierr.Forbidden}
 	switch {
 	case a.localAdmin && op == "acquireSetup",
 		a.localAdmin && op == "releaseHold" && mode == modeSelf,
-		a.class == classDeveloper && op == "releaseHold" && mode == modeForce:
+		a.class == classDeveloper && op == "releaseHold" && mode == modeForce,
+		a.class == classManager && (op == "acquireSetup" || op == "releaseHold"):
 		return forbidden, true
 	}
 	return permDenial{}, false
@@ -730,14 +837,6 @@ func TestPermissions(t *testing.T) {
 	f := newPermFix(t)
 	for _, row := range capMatrix {
 		t.Run(strings.ReplaceAll(row.name, " ", "_"), func(t *testing.T) {
-			if row.noV1Route {
-				for _, r := range Routes() {
-					if strings.Contains(r.Pattern, "team") {
-						t.Errorf("v1 has no team route, found %s %s", r.Method, r.Pattern)
-					}
-				}
-				return
-			}
 			for _, a := range f.actors {
 				t.Run(a.name, func(t *testing.T) {
 					for _, op := range row.ops {
@@ -968,7 +1067,7 @@ func TestAUTH8_LocalAdminIsPermanent(t *testing.T) {
 		}
 	}
 	for _, k := range []string{"GET /api/v1/admin/users", "PUT /api/v1/admin/users/{id}/roles", "POST /api/v1/admin/users/{id}/reject",
-		"POST /api/v1/admin/users/{id}/grants", "POST /api/v1/admin/users/{id}/reset"} {
+		"POST /api/v1/admin/users/{id}/grants", "POST /api/v1/admin/users/{id}/reset", "PUT /api/v1/admin/users/{id}/manager"} {
 		if !userRoutes[k] {
 			t.Errorf("expected route %s", k)
 		}
@@ -989,6 +1088,9 @@ func TestAUTH8_LocalAdminIsPermanent(t *testing.T) {
 			{"POST", "/api/v1/admin/users/" + id + "/reject", ``},
 			{"POST", "/api/v1/admin/users/" + id + "/grants", `{"amount_tokens":5,"reason":"x"}`},
 			{"POST", "/api/v1/admin/users/" + id + "/reset", `{"reason":"x"}`},
+			{"PUT", "/api/v1/admin/users/" + id + "/roles", `{"roles":["admin","manager"]}`},
+			{"PUT", "/api/v1/admin/users/" + id + "/manager", fmt.Sprintf(`{"manager_id":%d,"expected_manager_id":null}`, f.teamTarget.user.ID)},
+			{"PUT", "/api/v1/admin/users/" + id + "/manager", `{"manager_id":null,"expected_manager_id":null}`},
 		} {
 			rec := f.serve(tc.method, tc.path, by.s, true, tc.body)
 			wantCode := apierr.LocalAdminProtected // also when the local admin demotes itself: that check comes first
@@ -1055,17 +1157,42 @@ func TestPermissions_AdminCannotRemoveOwnAdminRole(t *testing.T) {
 	}
 }
 
-// The manager role is for later: it cannot be assigned in v1.
-func TestPermissions_ManagerIsNotAssignable(t *testing.T) {
+// The manager role can be assigned (MGR-1; it replaces the v1 test that it
+// could not): alone it approves a pending user without an allowance, and next
+// to developer the allowance comes as before. An unknown role is still 400.
+func TestMGR1_ManagerIsAssignable(t *testing.T) {
 	f := newPermFix(t)
+	ctx := context.Background()
 	adm := f.actor(actAdmin)
 	target := f.newPending()
 	rec := f.serve("PUT", fmt.Sprintf("/api/v1/admin/users/%d/roles", target.user.ID), adm.s, true, `{"roles":["manager"]}`)
-	if rec.Code != http.StatusBadRequest || permErrCode(rec) != apierr.Validation {
-		t.Errorf("assigning manager: %d %s", rec.Code, rec.Body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("assigning manager: %d %s", rec.Code, rec.Body)
 	}
-	if roles, _ := f.st.GetUserRoles(context.Background(), target.user.ID); len(roles) != 0 {
+	var v map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v["status"] != store.StatusActive || v["has_own_tokens"] != false || v["balance_tokens"] != nil || v["team"] == nil {
+		t.Errorf("manager-only user: status %v has_own_tokens %v balance %v team %v", v["status"], v["has_own_tokens"], v["balance_tokens"], v["team"])
+	}
+	if roles, _ := f.st.GetUserRoles(ctx, target.user.ID); len(roles) != 1 || roles[0] != store.RoleManager {
 		t.Errorf("roles after = %v", roles)
+	}
+	if rows, _ := f.st.ListLedger(ctx, target.user.ID, "2026-11"); len(rows) != 0 {
+		t.Errorf("a manager-only user got %d own-token rows (no allowance, MGR-12)", len(rows))
+	}
+	other := f.newPending()
+	rec = f.serve("PUT", fmt.Sprintf("/api/v1/admin/users/%d/roles", other.user.ID), adm.s, true, `{"roles":["developer","manager"]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("assigning developer and manager: %d %s", rec.Code, rec.Body)
+	}
+	if n, _ := f.st.CountLedger(ctx, other.user.ID, "2026-11", "allowance"); n != 1 {
+		t.Errorf("manager + developer got %d allowance rows, want 1", n)
+	}
+	rec = f.serve("PUT", fmt.Sprintf("/api/v1/admin/users/%d/roles", other.user.ID), adm.s, true, `{"roles":["auditor"]}`)
+	if rec.Code != http.StatusBadRequest || permErrCode(rec) != apierr.Validation {
+		t.Errorf("an unknown role: %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -1211,7 +1338,7 @@ func TestPermissions_MatrixCoversTheSpecAndEveryRoute(t *testing.T) {
 			t.Errorf("matrix row %q says unassigned/developer/admin = %v, the spec says %v", row.name,
 				[3]bool{row.unassigned, row.developer, row.admin}, cells)
 		}
-		if len(row.ops) == 0 && !row.noV1Route {
+		if len(row.ops) == 0 {
 			t.Errorf("matrix row %q has no route", row.name)
 		}
 	}

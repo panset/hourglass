@@ -23,7 +23,7 @@ info:
       pre-session sign-in calls cannot (no session exists yet) and are marked
       `x-csrf: false`.
     - Operations carry `x-roles` (`public`, `session`, `role`, `admin`,
-      `local-admin`, `service`) matching the spec's "Who" column, and
+      `local-admin`, `service`, `manager`) matching the spec's "Who" column, and
       `x-csrf: true` when they change state and require the CSRF header.
     - `service` operations live under `/api/v1/integration/` and take only a
       service token, `Authorization: Bearer hgsa_...`, with the scope the
@@ -35,6 +35,10 @@ info:
       role gets 403 `no_role` and no data. While `must_change_password` is true
       every data route returns 403 `password_change_required`.
     - Every error uses one shape, `{"error": {"code", "message"}}` (see `Error`).
+    - `manager` operations (manager roles, docs/design/manager-roles.md) need
+      an active user with the `manager` role, alone or with other roles; the
+      admin role alone does not pass (403 `forbidden`). They only ever show the
+      caller's own team.
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
@@ -58,8 +62,12 @@ tags:
     description: Setup list, acquire (HOLD-1).
   - name: Holds
     description: Release and force-release (HOLD-2).
+  - name: Team
+    description: A manager's own team, team tokens, Assign and Take back (MGR-6 to MGR-10).
   - name: Admin users
     description: Users, roles, grants, resets and pre-approved SSO users (ADM-1, ADM-5, LED-4, LED-5, PRE-5).
+  - name: Admin teams
+    description: Teams, reporting lines and monthly team tokens (MGR-2, MGR-4).
   - name: Admin setups
     description: Setup inventory (SET-1 to SET-5).
   - name: Admin rules
@@ -671,6 +679,154 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/team:
+    get:
+      operationId: getTeam
+      tags: [Team]
+      summary: The caller's team at any depth, with every figure My team shows
+      description: |
+        Manager roles (MGR-9, MGR-10). The caller's own team only: everyone
+        below them at any depth, and their own team tokens. No parameter names
+        another manager. A month rollover that is due runs first, so from
+        00:00 on the 1st the page shows the new month. The figures are read
+        in a constant number of statements however big the team is; they may
+        come from slightly different instants (display only: every write
+        re-checks). `members` is in "By manager" order: depth first from the
+        caller, at each level the managers first, then the others, each by
+        display name ignoring case. Each member with people under them has
+        `team_burn`, what those people burn now (null for a member with nobody
+        under them); `total_burn_per_hour_tokens` is the figure to sort a
+        manager row by. A manager who is not the caller, in the caller's team
+        or above the caller is named "Another manager", with no id, wherever
+        an actor appears. The maximum in `take_back` counts only transfers
+        made after the member's latest expiry of team tokens or reset of own
+        tokens this month. A caller without the manager role is 403
+        `forbidden` (admins see teams through the admin routes).
+      x-roles: manager
+      responses:
+        '200':
+          description: The team.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TeamResponse'}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/team/ledger:
+    get:
+      operationId: listTeamLedger
+      tags: [Team]
+      summary: The caller's team tokens ledger for a period
+      description: >-
+        Newest first, by descending `id`, paged and rolled up exactly like `GET /api/v1/me/ledger`. `rollup=day` merges
+        the entries of one type, direction, counterpart, kind and local day. `balance_after_tokens` is the running sum
+        of the view's entries of the period. Entries of amount 0 are left out (they change nothing).
+      x-roles: manager
+      parameters:
+        - $ref: '#/components/parameters/PeriodQuery'
+        - $ref: '#/components/parameters/RollupQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/CursorQuery'
+      responses:
+        '200':
+          description: Team tokens ledger.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TeamLedgerResponse'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/team/assignments:
+    post:
+      operationId: createTeamAssignment
+      tags: [Team]
+      summary: Assign team tokens to someone in the caller's team
+      description: |
+        MGR-6. From the caller's team tokens to anyone in their team, at any
+        depth: into their own tokens (`kind: own`, a developer or admin) or into
+        a sub-manager's team tokens (`kind: team`). The reason is optional.
+        Errors: 400 `validation` (`field` names it; the caller themselves is
+        `user_id`); 403 `forbidden` (no longer a manager); 404 `not_found`
+        (not in the caller's team, whether or not the user exists); 409
+        `team_tokens_insufficient` (`details.team_tokens_left`),
+        `kind_unavailable` (the person has no role with that kind of tokens).
+        The response carries the transfer only; the page refetches the team.
+      x-roles: manager
+      x-csrf: true
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AssignRequest'}
+      responses:
+        '201':
+          description: The transfer.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TransferResult'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/team/takebacks:
+    post:
+      operationId: createTeamTakeback
+      tags: [Team]
+      summary: Take back tokens from someone in the caller's team
+      description: |
+        MGR-7. At most the maximum of the take-back setting (`take_back` in
+        `GET /api/v1/team`); the tokens return to the caller's team tokens.
+        The reason is required. `seen_mode` is the `take_back_mode` the dialog
+        showed; it is compared for own tokens only. Errors: 400 `validation`;
+        403 `forbidden`; 404 `not_found`; 409 `exceeds_max`
+        (`details.max_tokens`, `mode`), `nothing_to_take_back`
+        (`details.reason_code`, `mode`), `setting_changed` (own tokens only;
+        `details.max_tokens`, `mode`, `reason_code`), `kind_unavailable`.
+      x-roles: manager
+      x-csrf: true
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TakebackRequest'}
+      responses:
+        '201':
+          description: The transfer.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TransferResult'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/v1/admin/users:
     get:
       operationId: listAdminUsers
@@ -709,10 +865,14 @@ paths:
       summary: Replace a user's role set
       description: |
         A non-empty set approves a pending (or rejected) user and credits the
-        allowance once per period. An empty set returns the user to
-        unassigned. Errors (409): `has_active_hold` (emptying the roles of a
-        user who holds a setup), `self_demote` (an admin removing their own
-        `admin`), `last_admin`, `local_admin_protected` (the local admin).
+        allowance once per period (to a user who can acquire). An empty set
+        returns the user to unassigned. Errors (409): `has_active_hold`
+        (leaving a user who holds a setup without developer or admin),
+        `self_demote` (an admin removing their own `admin`), `last_admin`,
+        `local_admin_protected` (the local admin), `has_team_members`
+        (removing `manager` while people report to them,
+        `details.direct_report_count`). Removing `manager` expires what is
+        left of their team tokens this month and deletes their monthly amount.
       x-roles: admin
       x-csrf: true
       parameters:
@@ -777,7 +937,10 @@ paths:
         LED-4. Negative amounts are allowed for corrections; zero is 400
         `validation`. A reason is required. The target must have a role (else
         409 `conflict`) and a balance (the local admin is 409
-        `local_admin_protected`).
+        `local_admin_protected`). Own tokens for a user who cannot acquire
+        (manager only) is 409 `no_own_tokens`. With `kind: team` (MGR-11) the
+        target must hold the manager role (409 `not_a_manager`) and the
+        response's `entry` is the team tokens entry, with `kind: team`.
       x-roles: admin
       x-csrf: true
       parameters:
@@ -811,7 +974,7 @@ paths:
       operationId: resetBalance
       tags: [Admin users]
       summary: Reset a user's balance to the default allowance
-      description: LED-5. A `reset` entry brings the balance to exactly the default allowance and clears carried debt. A reason is required. Same target rules as grants.
+      description: LED-5. A `reset` entry brings the balance to exactly the default allowance and clears carried debt. A reason is required. Same target rules as grants (own tokens only; 409 `no_own_tokens` for a manager-only user).
       x-roles: admin
       x-csrf: true
       parameters:
@@ -828,6 +991,188 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/BalanceChangeResult'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/users/{id}/manager:
+    put:
+      operationId: setUserManager
+      tags: [Admin teams]
+      summary: Move a user to another manager, or remove them from their team
+      description: |
+        MGR-2. `manager_id` null removes the user from their team.
+        `expected_manager_id` is the manager the dialog showed (null for none);
+        when it is not the stored one the answer is 409 `conflict` with
+        `field: expected_manager_id` and `details.current_manager_id`, and
+        nothing is written. An unchanged manager is 200 with no audit row.
+        Errors: 400 `validation` (a user reporting to themselves); 404; 409
+        `local_admin_protected`, `not_a_manager`, `hierarchy_cycle`
+        (`details.user_id`, `manager_id`), `hierarchy_too_deep`
+        (`details.max_depth`), `conflict` (stale, or the user is not active or
+        has no role). Audited as `user.manager`.
+      x-roles: admin
+      x-csrf: true
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SetManagerRequest'}
+      responses:
+        '200':
+          description: The updated user.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminUser'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/teams:
+    get:
+      operationId: listAdminTeams
+      tags: [Admin teams]
+      summary: Every team, the people outside any team and the cards
+      description: |
+        MGR-2, MGR-4. `people` holds every manager and everyone with a
+        manager, by display name; the tree is built from `manager_id`.
+        `not_in_team` holds every active user with a role who is neither a
+        manager nor in a team. A month rollover that is due runs first.
+      x-roles: admin
+      responses:
+        '200':
+          description: Teams.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminTeamsResponse'}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/teams/{id}/ledger:
+    get:
+      operationId: listAdminTeamLedger
+      tags: [Admin teams]
+      summary: A manager's team tokens ledger
+      description: As `GET /api/v1/team/ledger`, for the user `id` (a former manager's history too). Unknown user is 404.
+      x-roles: admin
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/PeriodQuery'
+        - $ref: '#/components/parameters/RollupQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/CursorQuery'
+      responses:
+        '200':
+          description: Team tokens ledger.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TeamLedgerResponse'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/teams/{id}/members:
+    post:
+      operationId: addTeamMembers
+      tags: [Admin teams]
+      summary: Add people to a manager's team
+      description: |
+        MGR-2. All or nothing. Each person is checked in request order against
+        the lines already written by this request: `expected_manager_id` must
+        be their stored manager (else 409 `conflict`, `field`
+        `people[i].expected_manager_id`, `details.current_manager_id`), they
+        must be active with a role and not the local admin (else 409
+        `conflict`, `field` `people[i].user_id`), and the line must not make a
+        cycle (409 `hierarchy_cycle`; the manager's own id is one) or a chain
+        longer than 63 (409 `hierarchy_too_deep`). People may come from other
+        teams (`moved`). Someone already in this team is a no-op. The manager
+        `id` must hold the manager role (409 `not_a_manager`); an unknown
+        person or manager is 404. Audited as `user.manager` per person.
+      x-roles: admin
+      x-csrf: true
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AddTeamMembersRequest'}
+      responses:
+        '200':
+          description: How many people were added and moved.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AddTeamMembersResult'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/teams/{id}/monthly-tokens:
+    put:
+      operationId: setTeamMonthlyTokens
+      tags: [Admin teams]
+      summary: Set a manager's monthly team tokens
+      description: |
+        MGR-4. The amount each month starts with. A change applies from the
+        next month start (`applies_from`), except the first amount since the
+        user last became a manager, which is also credited at once
+        (`credited_now_tokens`, `applies_from` null); `credits_now_if_saved`
+        in `GET /api/v1/admin/teams` says beforehand which will happen.
+        Errors: 400 `validation`; 404; 409 `not_a_manager`. Audited as
+        `team.monthly_tokens`.
+      x-roles: admin
+      x-csrf: true
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MonthlyTokensRequest'}
+      responses:
+        '200':
+          description: What was saved and credited.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MonthlyTokensResult'}
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1624,6 +1969,24 @@ components:
       required: false
       description: Period as `YYYY-MM`; defaults to the current period.
       schema: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', example: '2026-11'}
+    RollupQuery:
+      name: rollup
+      in: query
+      required: false
+      description: '`day` merges entries into one per local day (see the operation). Absent: one entry per stored row.'
+      schema: {type: string, enum: [day]}
+    LimitQuery:
+      name: limit
+      in: query
+      required: false
+      description: Page size. Absent, every entry of the view is returned and `next_cursor` is null.
+      schema: {type: integer, minimum: 1, maximum: 200}
+    CursorQuery:
+      name: cursor
+      in: query
+      required: false
+      description: The `next_cursor` of the previous page, for the same `period` and `rollup`. Opaque. Requires `limit`.
+      schema: {type: string}
   responses:
     BadRequest:
       description: 400 `validation` (optional `field`) or `invalid_selector`.
@@ -1709,6 +2072,16 @@ components:
         - conflict
         - stale_report
         - not_configured
+        - team_tokens_insufficient
+        - exceeds_max
+        - nothing_to_take_back
+        - setting_changed
+        - kind_unavailable
+        - has_team_members
+        - hierarchy_cycle
+        - hierarchy_too_deep
+        - not_a_manager
+        - no_own_tokens
         - rate_limited
         - internal
       x-http-status:
@@ -1732,6 +2105,16 @@ components:
         conflict: 409
         stale_report: 409
         not_configured: 409
+        team_tokens_insufficient: 409
+        exceeds_max: 409
+        nothing_to_take_back: 409
+        setting_changed: 409
+        kind_unavailable: 409
+        has_team_members: 409
+        hierarchy_cycle: 409
+        hierarchy_too_deep: 409
+        not_a_manager: 409
+        no_own_tokens: 409
         rate_limited: 429
         internal: 500
     Error:
@@ -1748,7 +2131,8 @@ components:
               description: Human-readable; safe to show. For `hook_veto` it is the hook's message.
             field:
               type: string
-              description: For `validation` and `invalid_selector`, the request field at fault, e.g. `reason` or `rules[1].selector`.
+              description: For `validation` and `invalid_selector`, the request field at fault, e.g. `reason` or `rules[1].selector`; also for a `conflict` that names a request entry, e.g. `people[0].expected_manager_id`.
+            details: {$ref: '#/components/schemas/ErrorDetails'}
     Tokens:
       type: number
       description: Tokens with up to three decimals.
@@ -1760,7 +2144,8 @@ components:
       example: {tier: a, site: x}
     Role:
       type: string
-      enum: [developer, admin]
+      enum: [developer, admin, manager]
+      description: '`manager` (v1.7.0) hands out team tokens and sees a team; on its own it does not acquire setups.'
     UserStatus:
       type: string
       enum: [pending, active, rejected]
@@ -1893,7 +2278,7 @@ components:
           allOf: [{$ref: '#/components/schemas/Tokens'}]
           type: number
           nullable: true
-          description: Null for the local admin (no balance).
+          description: Null for the local admin (no balance) and for a user without own tokens (manager only).
         allowance_tokens: {$ref: '#/components/schemas/Tokens'}
         granted_tokens:
           allOf: [{$ref: '#/components/schemas/Tokens'}]
@@ -1935,8 +2320,43 @@ components:
         cannot_acquire_reason:
           type: string
           nullable: true
-          enum: [insufficient_tokens, hold_limit, local_admin, null]
-          description: Why `can_acquire` is false; null when it is true. `local_admin` is the operator account, which cannot hold setups.
+          enum: [insufficient_tokens, hold_limit, local_admin, no_acquire_role, null]
+          description: Why `can_acquire` is false; null when it is true. `local_admin` is the operator account, which cannot hold setups. `no_acquire_role` means the roles do not include acquiring (manager only).
+        has_own_tokens:
+          type: boolean
+          description: >-
+            Added in v1.7.0 (a client treats its absence as an older API). False for the local admin and for a user
+            who cannot acquire (manager only): `balance_tokens` is then null and `allowance_tokens` 0.
+        assigned_to_you_tokens:
+          allOf: [{$ref: '#/components/schemas/Tokens'}]
+          description: Assigned to the user's own tokens by managers this period (v1.7.0).
+        taken_back_from_you_tokens:
+          allOf: [{$ref: '#/components/schemas/Tokens'}]
+          description: Taken back from the user's own tokens by managers this period, positive (v1.7.0).
+        manager: {$ref: '#/components/schemas/UserRef'}
+        team_tokens:
+          type: object
+          nullable: true
+          description: A manager's team tokens left this period; null for a user without the manager role (v1.7.0).
+          required: [left_tokens]
+          properties:
+            left_tokens: {$ref: '#/components/schemas/Tokens'}
+        latest_takeback:
+          type: object
+          nullable: true
+          description: The newest take-back from the user this period, while it is less than 7 days old; null otherwise (v1.7.0).
+          required: [actor_name, actor_relation, amount_tokens, at, reason]
+          properties:
+            actor_name: {type: string, nullable: true}
+            actor_relation: {$ref: '#/components/schemas/ActorRelation'}
+            amount_tokens:
+              allOf: [{$ref: '#/components/schemas/Tokens'}]
+              description: Positive.
+            at: {type: string, format: date-time}
+            reason: {type: string, nullable: true}
+        manager_can_take_back_allowance:
+          type: boolean
+          description: The take-back setting is `anything_left` and the user has a manager (v1.7.0).
     MeteringState:
       type: object
       description: Metering status of a hold.
@@ -2018,7 +2438,13 @@ components:
         forced: {type: boolean, description: Released by an admin other than the holder.}
     LedgerEntryType:
       type: string
-      enum: [allowance, grant, debit, expiry, carryover, reset]
+      enum: [allowance, grant, debit, expiry, carryover, reset, assignment, takeback]
+      description: '`assignment` and `takeback` (v1.7.0) are tokens a manager assigned to or took back from the user.'
+    ActorRelation:
+      type: string
+      nullable: true
+      enum: [direct_manager, managers_manager, higher, null]
+      description: Where the actor stands above the user now; null when not on the user's chain of managers.
     LedgerEntry:
       type: object
       description: >-
@@ -2082,6 +2508,16 @@ components:
           description: >-
             As `weight_min`, the distinct weight sources of those polls, `policy` first and then `override`,
             `reported`, `rule`, `default`. Null when `weight_min` is null or any of those samples has no source.
+        actor_relation:
+          allOf: [{$ref: '#/components/schemas/ActorRelation'}]
+          nullable: true
+          description: >-
+            On `GET /api/v1/me/ledger`, present on `assignment` and `takeback` entries only (v1.7.0): where the manager
+            who wrote it stands above the user now.
+        kind:
+          type: string
+          enum: [own, team]
+          description: Only on the admin grant response of a team grant (`team`); the entry is then a team tokens ledger entry.
     LedgerResponse:
       type: object
       required: [period, available_periods, entries, next_cursor]
@@ -2375,7 +2811,7 @@ components:
           allOf: [{$ref: '#/components/schemas/Tokens'}]
           type: number
           nullable: true
-          description: Null for the local admin, for users with no role (they have no allowance) and for users who never had a role.
+          description: Null for the local admin, for users with no role (they have no allowance), for users who never had a role and for users without own tokens (manager only).
         overdrawn: {type: boolean}
         month_to_date_burn_tokens:
           allOf: [{$ref: '#/components/schemas/Tokens'}]
@@ -2388,6 +2824,9 @@ components:
           items: {$ref: '#/components/schemas/ActiveHoldRef'}
         first_sign_in_at: {type: string, format: date-time}
         last_login_at: {type: string, format: date-time, nullable: true}
+        has_own_tokens: {type: boolean, description: 'Developer or admin, and not the local admin (v1.7.0). When false, `balance_tokens` is null and `overdrawn` false.'}
+        manager: {$ref: '#/components/schemas/UserRef'}
+        team: {$ref: '#/components/schemas/AdminUserTeam'}
     AdminUserList:
       type: object
       required: [users, pending_count, summary, period, period_ends_at, default_allowance_tokens]
@@ -2493,6 +2932,9 @@ components:
           description: Non-zero; negative corrects mistakes.
           example: 100
         reason: {type: string, minLength: 1, example: soak test week}
+        kind:
+          allOf: [{$ref: '#/components/schemas/TokenKind'}]
+          description: Optional (v1.7.0). Absent or `own` grants the user's own tokens, as before; `team` adds to a manager's team tokens (a negative amount at most what is left, else 409 `team_tokens_insufficient`).
       additionalProperties: false
     ResetRequest:
       type: object
@@ -2579,6 +3021,11 @@ components:
           example: 5m
         enforcement: {type: boolean, default: false, description: False is shadow mode.}
         reported_weights: {$ref: '#/components/schemas/ReportedWeightsSetting'}
+        manager_take_back:
+          allOf: [{$ref: '#/components/schemas/TakeBackMode'}]
+          description: >-
+            What a manager can take back (v1.7.0). Always returned by `GET`; default `assigned_only`. Optional on `PUT`:
+            a body without it leaves the stored value unchanged.
       additionalProperties: false
     ReportedWeightsSetting:
       type: object
@@ -3060,3 +3507,477 @@ components:
       required: [reason]
       properties:
         reason: {type: string, minLength: 1, maxLength: 500}
+    ErrorDetails:
+      type: object
+      description: |
+        Figures some error codes come with (manager roles); absent for every
+        other error. `team_tokens_insufficient`: `team_tokens_left`.
+        `exceeds_max`: `max_tokens`, `mode`. `nothing_to_take_back`:
+        `reason_code`, `mode`. `setting_changed`: `max_tokens`, `mode`,
+        `reason_code`. `has_team_members`: `direct_report_count`.
+        `hierarchy_cycle`: `user_id`, `manager_id`. `hierarchy_too_deep`:
+        `max_depth`. `conflict` on a team change: `current_manager_id`.
+      properties:
+        team_tokens_left: {$ref: '#/components/schemas/Tokens'}
+        max_tokens: {$ref: '#/components/schemas/Tokens'}
+        mode: {$ref: '#/components/schemas/TakeBackMode'}
+        reason_code: {$ref: '#/components/schemas/TakeBackReasonCode'}
+        direct_report_count: {type: integer}
+        user_id: {type: integer, format: int64}
+        manager_id: {type: integer, format: int64}
+        max_depth: {type: integer, example: 63}
+        current_manager_id: {type: integer, format: int64, nullable: true, description: Null when the person now has no manager.}
+    TakeBackMode:
+      type: string
+      enum: [assigned_only, anything_left]
+      description: >-
+        What a manager can take back (B1-B3). `assigned_only`: the unspent part of what they assigned this month (a
+        person's own allowance counts as spent first). `anything_left`: also what is left of a person's own tokens,
+        allowance included. For team tokens both values mean the unassigned part of what the manager assigned.
+    TakeBackReasonCode:
+      type: string
+      nullable: true
+      enum: [no_balance, never_assigned, already_taken_back, assigned_spent, team_tokens_not_from_you, null]
+      description: Why the take-back maximum is 0; null when it is above 0 (or the kind does not apply).
+    UserRef:
+      type: object
+      nullable: true
+      required: [id, display_name]
+      properties:
+        id: {type: integer, format: int64}
+        display_name: {type: string}
+    TokenKind:
+      type: string
+      enum: [own, team]
+      description: '`own`: a person''s own tokens (developer or admin). `team`: a manager''s team tokens.'
+    TeamTokens:
+      type: object
+      description: >-
+        A manager's team tokens this period. The parts add up to `left_tokens`: monthly + granted + assigned to owner
+        − taken back from owner − assigned by owner + taken back by owner − expired.
+      required: [left_tokens, monthly_set, monthly_next_tokens, refill_at, parts]
+      properties:
+        left_tokens: {$ref: '#/components/schemas/Tokens'}
+        monthly_set: {type: boolean, description: 'An admin has set a monthly amount (even 0). False: never set, or removed with the role.'}
+        monthly_next_tokens:
+          allOf: [{$ref: '#/components/schemas/Tokens'}]
+          description: What each month starts with (the stored amount; 0 when not set).
+        refill_at:
+          type: string
+          format: date-time
+          description: The next month start, when unassigned team tokens expire and refill.
+        parts:
+          type: object
+          required: [monthly_tokens, granted_tokens, assigned_to_owner_tokens, taken_back_from_owner_tokens, assigned_by_owner_tokens, taken_back_by_owner_tokens, expired_tokens]
+          properties:
+            monthly_tokens: {$ref: '#/components/schemas/Tokens'}
+            granted_tokens:
+              allOf: [{$ref: '#/components/schemas/Tokens'}]
+              description: Admin additions and corrections this month (signed).
+            assigned_to_owner_tokens:
+              allOf: [{$ref: '#/components/schemas/Tokens'}]
+              description: Assigned into these team tokens by managers above.
+            taken_back_from_owner_tokens:
+              allOf: [{$ref: '#/components/schemas/Tokens'}]
+              description: Taken back out of these team tokens by managers above (positive).
+            assigned_by_owner_tokens:
+              allOf: [{$ref: '#/components/schemas/Tokens'}]
+              description: Assigned on by the owner (positive).
+            taken_back_by_owner_tokens:
+              allOf: [{$ref: '#/components/schemas/Tokens'}]
+              description: Taken back by the owner from their team.
+            expired_tokens:
+              allOf: [{$ref: '#/components/schemas/Tokens'}]
+              description: Expired this month (positive); non-zero only after the manager role was removed and given back this month.
+    TakeBack:
+      type: object
+      required: [max_tokens, reason_code]
+      properties:
+        max_tokens:
+          type: number
+          nullable: true
+          description: The most the caller can take back now; null when the person has no tokens of this kind.
+        reason_code: {$ref: '#/components/schemas/TakeBackReasonCode'}
+    TeamMember:
+      type: object
+      required: [id, display_name, email, manager_id, depth, roles, has_own_tokens, is_manager, has_no_role, tokens_left, overdrawn, burn_per_hour_tokens, burning, projection, projected_runout_at, days, team, team_burn, this_month, take_back]
+      properties:
+        id: {type: integer, format: int64}
+        display_name: {type: string}
+        email: {type: string}
+        manager_id: {type: integer, format: int64, description: Their direct manager (the caller or someone in the caller's team).}
+        depth: {type: integer, minimum: 1, description: 1 for a direct report of the caller.}
+        roles:
+          type: array
+          items: {$ref: '#/components/schemas/Role'}
+        has_own_tokens: {type: boolean, description: Developer or admin.}
+        is_manager: {type: boolean}
+        has_no_role: {type: boolean, description: Lost every role and stays in the team until an admin removes them (H5).}
+        tokens_left:
+          type: number
+          nullable: true
+          description: Own tokens left this month; null when `has_own_tokens` is false.
+        overdrawn: {type: boolean}
+        burn_per_hour_tokens: {$ref: '#/components/schemas/Tokens'}
+        burning:
+          type: array
+          items: {$ref: '#/components/schemas/Burning'}
+        projection:
+          type: string
+          enum: [date, not_this_month, not_burning]
+        projected_runout_at: {type: string, format: date-time, nullable: true}
+        days:
+          type: object
+          required: [debited_tokens, average_tokens, highest, total_tokens]
+          properties:
+            debited_tokens:
+              type: array
+              description: Tokens debited per day, aligned with the response's `dates`.
+              items: {$ref: '#/components/schemas/Tokens'}
+            average_tokens: {$ref: '#/components/schemas/Tokens'}
+            highest:
+              type: object
+              nullable: true
+              description: The day with the most debited; null when nothing was debited.
+              required: [date, tokens]
+              properties:
+                date: {type: string, format: date}
+                tokens: {$ref: '#/components/schemas/Tokens'}
+            total_tokens: {$ref: '#/components/schemas/Tokens'}
+        team:
+          type: object
+          nullable: true
+          description: For a member with the manager role; null otherwise.
+          required: [left_tokens, monthly_set, monthly_tokens, monthly_next_tokens, direct_report_count, member_count, you_assigned_net_tokens]
+          properties:
+            left_tokens: {$ref: '#/components/schemas/Tokens'}
+            monthly_set: {type: boolean}
+            monthly_tokens:
+              allOf: [{$ref: '#/components/schemas/Tokens'}]
+              description: This month's monthly credit.
+            monthly_next_tokens: {$ref: '#/components/schemas/Tokens'}
+            direct_report_count: {type: integer}
+            member_count: {type: integer}
+            you_assigned_net_tokens:
+              allOf: [{$ref: '#/components/schemas/Tokens'}]
+              description: What the caller assigned into their team tokens this month, net of take-backs.
+        team_burn:
+          type: object
+          nullable: true
+          description: >-
+            What everyone below this member burns now, at every level (the member not counted); the per-row form of
+            `cards.burn_per_hour_tokens`. Null when nobody is placed under the member.
+          required: [burn_per_hour_tokens, people_burning, total_burn_per_hour_tokens]
+          properties:
+            burn_per_hour_tokens: {$ref: '#/components/schemas/Tokens'}
+            people_burning:
+              type: integer
+              description: How many people below the member burn now.
+            total_burn_per_hour_tokens:
+              allOf: [{$ref: '#/components/schemas/Tokens'}]
+              description: The member's own `burn_per_hour_tokens` plus the team's; the figure to sort a manager row by.
+        this_month:
+          type: object
+          required: [allowance_tokens, granted_tokens, assigned_to_them, taken_back_from_them, you_assigned_tokens, you_took_back_tokens]
+          properties:
+            allowance_tokens: {$ref: '#/components/schemas/Tokens'}
+            granted_tokens: {$ref: '#/components/schemas/Tokens'}
+            assigned_to_them:
+              type: array
+              description: Own tokens assigned to them this month, per manager, most first.
+              items: {$ref: '#/components/schemas/ActorTokens'}
+            taken_back_from_them:
+              type: array
+              description: Own tokens taken back from them this month, per manager, most first.
+              items: {$ref: '#/components/schemas/ActorTokens'}
+            you_assigned_tokens:
+              allOf: [{$ref: '#/components/schemas/Tokens'}]
+              description: What the caller assigned to them this month, both kinds.
+            you_took_back_tokens:
+              allOf: [{$ref: '#/components/schemas/Tokens'}]
+              description: What the caller took back from them this month, both kinds.
+        take_back:
+          type: object
+          required: [own, team]
+          properties:
+            own: {$ref: '#/components/schemas/TakeBack'}
+            team: {$ref: '#/components/schemas/TakeBack'}
+    ActorTokens:
+      type: object
+      description: >-
+        A manager who assigned or took back tokens. One outside the viewer's view (not the viewer, not in their tree, not
+        above them) has no `actor_id` and the name "Another manager"; several such managers are merged into one entry.
+      required: [display_name, tokens]
+      properties:
+        actor_id: {type: integer, format: int64, description: Absent for a manager the viewer may not see.}
+        display_name: {type: string}
+        tokens: {$ref: '#/components/schemas/Tokens'}
+    TeamResponse:
+      type: object
+      required: [period, period_ends_at, dates, take_back_mode, viewer, team_tokens, cards, members]
+      properties:
+        period: {type: string, example: '2026-12'}
+        period_ends_at: {type: string, format: date-time}
+        dates:
+          type: array
+          description: The days of the period up to today (configured timezone).
+          items: {type: string, format: date}
+        take_back_mode: {$ref: '#/components/schemas/TakeBackMode'}
+        viewer:
+          type: object
+          required: [manager, has_own_tokens]
+          properties:
+            manager: {$ref: '#/components/schemas/UserRef'}
+            has_own_tokens: {type: boolean}
+        team_tokens: {$ref: '#/components/schemas/TeamTokens'}
+        cards:
+          type: object
+          required: [burn_per_hour_tokens, people_holding, setups_held, member_count, direct_report_count, sub_teams]
+          properties:
+            burn_per_hour_tokens: {$ref: '#/components/schemas/Tokens'}
+            people_holding: {type: integer}
+            setups_held: {type: integer}
+            member_count: {type: integer}
+            direct_report_count: {type: integer}
+            sub_teams:
+              type: array
+              description: The caller's direct reports who are managers, with the size of their teams.
+              items:
+                type: object
+                required: [id, display_name, member_count]
+                properties:
+                  id: {type: integer, format: int64}
+                  display_name: {type: string}
+                  member_count: {type: integer}
+        members:
+          type: array
+          items: {$ref: '#/components/schemas/TeamMember'}
+    TeamLedgerCounterpart:
+      type: object
+      nullable: true
+      description: >-
+        The other person of a transfer. When the viewer may not see them (not the viewer, not in their tree, not above
+        them) `id` is absent and `display_name` is "Another manager". Admin routes always name them.
+      required: [display_name]
+      properties:
+        id: {type: integer, format: int64}
+        display_name: {type: string}
+    TeamLedgerEntry:
+      type: object
+      description: >-
+        One entry of a manager's team tokens ledger, from the owner's side. `direction` and `expiry_cause` say what
+        happened, so a client never reads meaning from the sign of `amount_tokens`. `counterpart` is, for assignment and
+        takeback, the transfer's other person (null otherwise).
+      required: [id, created_at, period, type, direction, expiry_cause, amount_tokens, balance_after_tokens, counterpart, kind, actor_name, reason, first_amount, entry_count]
+      properties:
+        id: {type: integer, format: int64}
+        created_at: {type: string, format: date-time}
+        period: {type: string}
+        type:
+          type: string
+          enum: [monthly, grant, assignment, takeback, expiry]
+        direction:
+          type: string
+          enum: [in, out]
+          description: >-
+            `in`: the owner's team tokens rose; `out`: they fell. assignment out = "You assigned", assignment in =
+            "Assigned to you", takeback in = "You took back", takeback out = "Taken back from you".
+        expiry_cause:
+          type: string
+          nullable: true
+          enum: [month_end, role_removed, null]
+          description: For `expiry`, why the tokens expired; null for every other type.
+        amount_tokens:
+          allOf: [{$ref: '#/components/schemas/Tokens'}]
+          description: Signed.
+        balance_after_tokens: {$ref: '#/components/schemas/Tokens'}
+        counterpart: {$ref: '#/components/schemas/TeamLedgerCounterpart'}
+        kind:
+          type: string
+          nullable: true
+          enum: [own, team, null]
+          description: For assignment and takeback, which tokens the transfer moved; null otherwise.
+        actor_name:
+          type: string
+          nullable: true
+          description: Who wrote it (the manager of a transfer, the admin of a grant, a first amount or a role removal); null for a month-start refill, a month-end expiry and a merged entry.
+        reason: {type: string, nullable: true}
+        first_amount: {type: boolean, description: 'A `monthly` entry credited at once when an admin first set the amount.'}
+        entry_count: {type: integer, minimum: 1}
+    TeamLedgerResponse:
+      type: object
+      required: [period, available_periods, entries, next_cursor]
+      properties:
+        period: {type: string}
+        available_periods:
+          type: array
+          items: {type: string}
+        entries:
+          type: array
+          items: {$ref: '#/components/schemas/TeamLedgerEntry'}
+        next_cursor: {type: string, nullable: true}
+    AssignRequest:
+      type: object
+      required: [user_id, kind, amount_tokens]
+      properties:
+        user_id: {type: integer, format: int64}
+        kind: {$ref: '#/components/schemas/TokenKind'}
+        amount_tokens:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          description: Above zero; at most the caller's team tokens left.
+        reason: {type: string, maxLength: 500, description: Optional.}
+      additionalProperties: false
+    TakebackRequest:
+      type: object
+      required: [user_id, kind, amount_tokens, reason]
+      properties:
+        user_id: {type: integer, format: int64}
+        kind: {$ref: '#/components/schemas/TokenKind'}
+        amount_tokens:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+        reason: {type: string, minLength: 1, maxLength: 500}
+        seen_mode: {$ref: '#/components/schemas/TakeBackMode'}
+      additionalProperties: false
+    Transfer:
+      type: object
+      required: [id, direction, kind, user_id, amount_tokens, reason, created_at]
+      properties:
+        id: {type: integer, format: int64}
+        direction: {type: string, enum: [assignment, takeback]}
+        kind: {$ref: '#/components/schemas/TokenKind'}
+        user_id: {type: integer, format: int64}
+        amount_tokens: {$ref: '#/components/schemas/Tokens'}
+        reason: {type: string}
+        created_at: {type: string, format: date-time}
+    TransferResult:
+      type: object
+      required: [transfer]
+      properties:
+        transfer: {$ref: '#/components/schemas/Transfer'}
+    AdminTeam:
+      type: object
+      nullable: true
+      required: [team_tokens, monthly_set, monthly_tokens, monthly_next_tokens, credits_now_if_saved, direct_report_count, member_count]
+      properties:
+        team_tokens: {$ref: '#/components/schemas/TeamTokens'}
+        monthly_set: {type: boolean}
+        monthly_tokens:
+          allOf: [{$ref: '#/components/schemas/Tokens'}]
+          description: This month's monthly credit.
+        monthly_next_tokens: {$ref: '#/components/schemas/Tokens'}
+        credits_now_if_saved: {type: boolean, description: Saving an amount above 0 now would also credit it at once.}
+        direct_report_count: {type: integer}
+        member_count: {type: integer}
+    AdminUserTeam:
+      type: object
+      nullable: true
+      description: A manager's team figures; null for a user without the manager role.
+      required: [left_tokens, monthly_set, monthly_tokens, monthly_next_tokens, credits_now_if_saved, direct_report_count, member_count]
+      properties:
+        left_tokens: {$ref: '#/components/schemas/Tokens'}
+        monthly_set: {type: boolean}
+        monthly_tokens: {$ref: '#/components/schemas/Tokens'}
+        monthly_next_tokens: {$ref: '#/components/schemas/Tokens'}
+        credits_now_if_saved: {type: boolean}
+        direct_report_count: {type: integer}
+        member_count: {type: integer}
+    AdminTeamsResponse:
+      type: object
+      required: [period, period_ends_at, cards, people, not_in_team]
+      properties:
+        period: {type: string}
+        period_ends_at: {type: string, format: date-time}
+        cards:
+          type: object
+          required: [managers, managers_with_members, monthly_this_month_tokens, monthly_next_month_tokens, not_in_team]
+          properties:
+            managers: {type: integer}
+            managers_with_members: {type: integer}
+            monthly_this_month_tokens: {$ref: '#/components/schemas/Tokens'}
+            monthly_next_month_tokens: {$ref: '#/components/schemas/Tokens'}
+            not_in_team: {type: integer}
+        people:
+          type: array
+          items:
+            type: object
+            required: [id, display_name, email, roles, manager_id, has_no_role, tokens_left, overdrawn, team]
+            properties:
+              id: {type: integer, format: int64}
+              display_name: {type: string}
+              email: {type: string}
+              roles:
+                type: array
+                items: {$ref: '#/components/schemas/Role'}
+              manager_id: {type: integer, format: int64, nullable: true}
+              has_no_role: {type: boolean}
+              tokens_left: {type: number, nullable: true}
+              overdrawn: {type: boolean}
+              team: {$ref: '#/components/schemas/AdminTeam'}
+        not_in_team:
+          type: array
+          items:
+            type: object
+            required: [id, display_name, email, roles]
+            properties:
+              id: {type: integer, format: int64}
+              display_name: {type: string}
+              email: {type: string}
+              roles:
+                type: array
+                items: {$ref: '#/components/schemas/Role'}
+    SetManagerRequest:
+      type: object
+      required: [manager_id, expected_manager_id]
+      properties:
+        manager_id: {type: integer, format: int64, nullable: true, description: The new manager; null removes the user from their team.}
+        expected_manager_id: {type: integer, format: int64, nullable: true, description: The manager the dialog showed; null for none.}
+      additionalProperties: false
+    AddTeamMembersRequest:
+      type: object
+      required: [people]
+      properties:
+        people:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: object
+            required: [user_id, expected_manager_id]
+            properties:
+              user_id: {type: integer, format: int64}
+              expected_manager_id: {type: integer, format: int64, nullable: true, description: The manager the dialog showed for this person; null for none.}
+            additionalProperties: false
+      additionalProperties: false
+    AddTeamMembersResult:
+      type: object
+      required: [added, moved]
+      properties:
+        added: {type: integer, description: People who had no manager.}
+        moved: {type: integer, description: People who came from another team.}
+    MonthlyTokensRequest:
+      type: object
+      required: [amount_tokens]
+      properties:
+        amount_tokens: {type: number, minimum: 0}
+      additionalProperties: false
+    MonthlyTokensResult:
+      type: object
+      required: [credited_now_tokens, applies_from, monthly_set, monthly_tokens, monthly_next_tokens]
+      properties:
+        credited_now_tokens:
+          allOf: [{$ref: '#/components/schemas/Tokens'}]
+          description: Credited at once (a first amount); 0 otherwise.
+        applies_from:
+          type: string
+          format: date-time
+          nullable: true
+          description: The month start from which the amount applies; null when it was credited at once.
+        monthly_set: {type: boolean}
+        monthly_tokens:
+          allOf: [{$ref: '#/components/schemas/Tokens'}]
+          description: This month's monthly credit after the change.
+        monthly_next_tokens: {$ref: '#/components/schemas/Tokens'}

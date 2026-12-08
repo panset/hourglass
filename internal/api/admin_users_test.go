@@ -125,7 +125,9 @@ func TestADM1_ListUsersShapeOrderAndSummary(t *testing.T) {
 	for _, u := range users {
 		m := adObjOf(t, u)
 		uWantKeys(t, "user", m, "id", "username", "email", "name", "display_name", "auth_source", "status", "roles", "is_local_admin", "balance_tokens",
-			"overdrawn", "month_to_date_burn_tokens", "burn_per_hour_tokens", "active_holds", "first_sign_in_at", "last_login_at")
+			"overdrawn", "month_to_date_burn_tokens", "burn_per_hour_tokens", "active_holds", "first_sign_in_at", "last_login_at",
+			// Manager roles (v1.7.0): additive.
+			"has_own_tokens", "manager", "team")
 		byName[m["name"].(string)] = m
 	}
 	if b := byName["User bob"]; b["overdrawn"] != true || uNum(t, b, "balance_tokens") != -100 {

@@ -1,0 +1,1 @@
+- 2026-12-08 Read brief; chose breakpoint fallback (CSS only). Added `stickyHeader` prop to Table, CSS, used on My team and admin Teams, test, UX.md and docs/ui-notes.md lines. Typecheck and tests pass (31 files, 507 tests).

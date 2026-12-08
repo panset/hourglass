@@ -1,0 +1,4 @@
+- 2026-12-08 Reproduced bazel //ui:test: 3 team.test.tsx failures; DOM dump shows the button is "Show Ana Lead's team" (collapsed) because earlier tests stored expanded rows in localStorage.
+- 2026-12-08 Fixed in ui/src/test/setup.ts (clear local/session storage before and after every test). bazel //ui:test passes.
+- 2026-12-08 Breakpoint raised 1100 -> 1228 px in Table.module.css, docs/ui-notes.md, UX.md.
+- 2026-12-08 Ran tsc, vitest, shuffled runs, bazel. Wrote RESULT.md.

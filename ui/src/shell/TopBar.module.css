@@ -78,3 +78,16 @@
 .signOut:hover {
   color: var(--color-accent-hover);
 }
+/* Two balances read on one line, and on two lines below 480 px (UX 8). */
+.dot {
+  white-space: pre;
+}
+@media (max-width: 479px) {
+  .balance[role="group"] {
+    display: flex;
+    flex-direction: column;
+  }
+  .dot {
+    display: none;
+  }
+}

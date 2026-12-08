@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: MIT
+# Dummy organization "Northwind" (deploy/dev-org/README section in deploy/README.md).
+# Local development only: every secret below is a fake development value
+# ("dev-only-..."). Never reuse any of them. Own project name, own ports, own
+# volumes; every published port binds to 127.0.0.1 only.
+#
+# Use deploy/dev-org/dev-org.sh, not this file directly.
+name: hourglass-devorg
+
+services:
+  hourglass:
+    image: ${HOURGLASS_IMAGE:-hourglass:dev}
+    environment:
+      HOURGLASS_CONFIG: /etc/hourglass/config.yaml
+      HOURGLASS_ADMIN_PASSWORD: dev-only-not-a-secret
+      HOURGLASS_SESSION_KEY: dev-only-not-a-secret-dev-only-not-a-secret
+      HOURGLASS_VSPHERE_PASSWORD: pass
+      HOURGLASS_OIDC_ISSUER: http://keycloak.localhost:8095/realms/hourglass
+      HOURGLASS_OIDC_CLIENT_ID: hourglass
+      HOURGLASS_OIDC_CLIENT_SECRET: dev-only-not-a-secret
+      HOURGLASS_OIDC_REDIRECT_URL: http://localhost:8090/auth/callback
+    volumes:
+      - data:/data
+      - ./config.yaml:/etc/hourglass/config.yaml:ro
+      - ./seed.yaml:/etc/hourglass/seed.yaml:ro
+    ports:
+      - "127.0.0.1:8090:8080"
+    depends_on:
+      deps-ready:
+        condition: service_healthy
+
+  # A new named volume is owned by root; Keycloak runs as uid 1000.
+  kc-init:
+    image: quay.io/keycloak/keycloak:26.4.0
+    user: "0"
+    entrypoint: ["sh", "-c", "mkdir -p /h2 && chown 1000:0 /h2"]
+    volumes:
+      - kcdata:/h2
+    restart: "no"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.0
+    depends_on:
+      kc-init: {condition: service_completed_successfully}
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: dev-only-not-a-secret
+      KC_HTTP_PORT: "8095"
+      KC_HOSTNAME: http://keycloak.localhost:8095
+    volumes:
+      - ./realm-devorg.json:/opt/keycloak/data/import/realm-devorg.json:ro
+      # Keycloak's embedded database: people survive down/up. The realm file
+      # is imported only when the realm does not exist yet.
+      - kcdata:/opt/keycloak/data/h2
+    ports:
+      - "127.0.0.1:8095:8095"
+    networks:
+      default:
+        aliases: [keycloak.localhost]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8095 &&
+          printf 'GET /realms/hourglass/.well-known/openid-configuration HTTP/1.0\r\nHost: keycloak.localhost\r\n\r\n' >&3 &&
+          read -r line <&3 && case "$$line" in *" 200 "*) exit 0;; esac; exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
+
+  vcsim:
+    image: hourglass-vcsim:dev
+    environment:
+      VCSIM_USERNAME: user
+      VCSIM_PASSWORD: pass
+    # No published ports: only the Hourglass container talks to it.
+
+  deps-ready:
+    image: curlimages/curl:8.11.1
+    entrypoint: ["sleep", "infinity"]
+    depends_on:
+      keycloak: {condition: service_healthy}
+      vcsim: {condition: service_started}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://vcsim:8990/healthz && curl -fsS -o /dev/null http://keycloak:8095/realms/hourglass/.well-known/openid-configuration"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  stack-ready:
+    image: curlimages/curl:8.11.1
+    entrypoint: ["sleep", "infinity"]
+    depends_on:
+      hourglass: {condition: service_started}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://hourglass:8080/healthz"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+volumes:
+  data:
+  kcdata:

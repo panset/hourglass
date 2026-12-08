@@ -18,6 +18,8 @@ export interface SettingsForm {
   teardown: boolean;
   poll: string;
   enforcement: boolean;
+  /** What managers can take back (v1.7.0). Undefined from an older API: the card is hidden and the key is never sent (U3). */
+  takeBack: "assigned_only" | "anything_left" | undefined;
   /** The "Reported weights" section (D1). Sent only when one of these four was changed. */
   rwEnabled: boolean;
   rwMin: string;
@@ -52,6 +54,7 @@ export function toForm(s: Settings): SettingsForm {
     teardown: s.release_requires_teardown,
     poll: s.poll_interval,
     enforcement: s.enforcement,
+    takeBack: s.manager_take_back,
   };
 }
 
@@ -98,6 +101,7 @@ export function toSettings(
       release_requires_teardown: f.teardown,
       poll_interval: f.poll.trim(),
       enforcement: f.enforcement,
+      ...(f.takeBack ? { manager_take_back: f.takeBack } : {}),
     },
   };
 }

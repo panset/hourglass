@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Users and grants (ADM-1, ADM-5, LED-4, LED-5). Every number shown is an API field (UI-1).
-import { useState } from "react";
-import { Alert, Badge, Button, Clip, ConfirmDialog, Field, Input, Table, Time } from "../../components";
+import { useEffect, useState, type ReactNode } from "react";
+import { useInRouterContext, useLocation } from "react-router-dom";
+import { Alert, AppLink, Badge, Button, Clip, ConfirmDialog, Field, Input, Table, Time } from "../../components";
 import { useApi } from "../../hooks/useApi";
 import { usePanelFocus } from "../../hooks/usePanelFocus";
-import { formatRate, formatTokens } from "../../lib/format";
+import { formatRate, formatTokens, tokensText } from "../../lib/format";
 import { displayName } from "../../lib/person";
+import { plural, possessive } from "../../lib/team";
+import { notifyMeChanged } from "../../shell/meRefresh";
 import { useSession } from "../../shell/session";
 import { errorText, useAction } from "../admin-shared/useAction";
 import shared from "../admin-shared/admin.module.css";
@@ -13,13 +16,15 @@ import { Preapprovals } from "./preapprovals";
 import { grantTokens, listPending, listUsers, rejectUser, resetBalance, setRoles, type AdminUser, type Role } from "./api";
 
 const ROLES: Role[] = ["developer", "admin"];
+/** Manager is offered only when the API knows it (v1.7.0 sends `has_own_tokens`); an older API never sees the checkbox (U3). */
+const rolesFor = (managers: boolean): Role[] => (managers ? [...ROLES, "manager"] : ROLES);
 const POLL_MS = 60_000;
-const LABEL: Record<Role, string> = { developer: "Developer", admin: "Admin" };
+const LABEL: Record<Role, string> = { developer: "Developer", admin: "Admin", manager: "Manager" };
 
-function RoleBoxes({ id, value, onChange }: { id: string; value: Role[]; onChange: (r: Role[]) => void }) {
+function RoleBoxes({ id, value, onChange, managers }: { id: string; value: Role[]; onChange: (r: Role[]) => void; managers: boolean }) {
   return (
     <div className={shared.row} role="group" aria-label={`Roles for ${id}`}>
-      {ROLES.map((r) => (
+      {rolesFor(managers).map((r) => (
         <label key={r} className={shared.check}>
           <input
             type="checkbox"
@@ -33,11 +38,17 @@ function RoleBoxes({ id, value, onChange }: { id: string; value: Role[]; onChang
   );
 }
 
-function PendingRow({ user, onDone }: { user: AdminUser; onDone: () => void }) {
+const managerNotice = (name: string): ReactNode => (
+  <>
+    {name} is now a manager. Set their monthly team tokens and add people to their team on the <AppLink to="/admin/teams">Teams page</AppLink>.
+  </>
+);
+
+function PendingRow({ user, managers, onDone }: { user: AdminUser; managers: boolean; onDone: (notice?: ReactNode) => void }) {
   const [roles, setPicked] = useState<Role[]>([]);
   const act = useAction();
   const approve = async () => {
-    if (await act.run(() => setRoles(user.id, roles))) onDone();
+    if (await act.run(() => setRoles(user.id, roles))) onDone(roles.includes("manager") ? managerNotice(displayName(user)) : undefined);
   };
   const reject = async () => {
     if (await act.run(() => rejectUser(user.id))) onDone();
@@ -50,7 +61,7 @@ function PendingRow({ user, onDone }: { user: AdminUser; onDone: () => void }) {
           <div className={shared.sub}>{user.email}</div>
         </div>
         <div className={shared.sub}>First sign-in <Time iso={user.first_sign_in_at} /></div>
-        <RoleBoxes id={displayName(user)} value={roles} onChange={setPicked} />
+        <RoleBoxes id={displayName(user)} value={roles} onChange={setPicked} managers={managers} />
         <Button
           variant="primary"
           disabled={act.busy || roles.length === 0}
@@ -68,23 +79,81 @@ function PendingRow({ user, onDone }: { user: AdminUser; onDone: () => void }) {
   );
 }
 
-function RoleCell({ user, onDone }: { user: AdminUser; onDone: () => void }) {
+function RoleCell({ user, managers, onDone }: { user: AdminUser; managers: boolean; onDone: (notice?: ReactNode) => void }) {
   const [roles, setPicked] = useState<Role[]>(user.roles);
+  const [confirming, setConfirming] = useState(false);
   const act = useAction();
+  const name = displayName(user);
   const changed = roles.length !== user.roles.length || roles.some((r) => !user.roles.includes(r));
-  const save = async () => {
-    if (await act.run(() => setRoles(user.id, roles))) onDone();
+  const had = (r: Role) => user.roles.includes(r);
+
+  // UX 5.1: removing Manager from someone with no team members, and removing Developer from a manager + developer who keeps
+  // no Admin, are confirmed first; the API refuses the rest (people in the team, a held setup).
+  const dropsManager = had("manager") && !roles.includes("manager") && user.team != null && user.team.member_count === 0;
+  const dropsDeveloper = had("developer") && had("manager") && !had("admin") && !roles.includes("developer") && !roles.includes("admin") && roles.includes("manager");
+
+  const send = async () => {
+    const ok = await act.run(() => setRoles(user.id, roles));
+    setConfirming(false);
+    if (ok) onDone(!had("manager") && roles.includes("manager") ? managerNotice(name) : undefined);
   };
+  const save = () => {
+    if (dropsManager || dropsDeveloper) {
+      act.clear();
+      setConfirming(true);
+    } else void send();
+  };
+
+  // The API refuses removing Manager while the person has direct reports: the boxes go back to the saved roles.
+  useEffect(() => {
+    if (act.error?.code === "has_team_members") setPicked(user.roles);
+  }, [act.error]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const errorMessage = (e: NonNullable<typeof act.error>): string => {
+    if (e.code === "has_team_members") {
+      const n = e.details?.direct_report_count ?? 0;
+      return `${name} still has ${plural(n, "direct report")}. Move them to another manager or remove them from the team on the Teams page first.`;
+    }
+    if (e.code === "has_active_hold" && roles.length > 0 && had("developer") && !roles.includes("developer")) {
+      const setup = user.active_holds[0]?.setup_name;
+      if (setup) return `${name} holds ${setup}. Release or force-release it before removing Developer.`;
+    }
+    return errorText(e);
+  };
+
+  const balance = user.balance_tokens;
+  const devBody =
+    balance !== null && balance < 0
+      ? `${name} will no longer acquire setups and gets no monthly allowance from next month. Their balance of ${tokensText(balance)} is no longer shown and carries into each new month until an admin grants it away. Their team and team tokens do not change.`
+      : `${name} will no longer acquire setups and gets no monthly allowance from next month. Their ${balance === null ? "—" : tokensText(balance)} ${balance === 1 ? "is" : "are"} no longer shown and expire at the end of the month as usual. Their team and team tokens do not change.`;
+  const left = user.team?.left_tokens ?? 0;
+  const mgrBody = `${left > 0 ? `${name} has ${tokensText(left, { team: true })} left. ${left === 1 ? "It expires" : "They expire"} now, and ${possessive(name)} monthly team tokens are set to 0. ` : `${possessive(name)} monthly team tokens are set to 0. `}Tokens ${name} assigned stay with the people who have them.`;
+  const title = dropsManager && dropsDeveloper ? `Remove roles from ${name}?` : dropsManager ? `Remove the manager role from ${name}?` : `Remove Developer from ${name}?`;
+  const label = dropsManager && dropsDeveloper ? "Remove roles" : dropsManager ? "Remove manager role" : "Remove Developer";
+
   return (
     <div className={shared.region}>
-      <RoleBoxes id={displayName(user)} value={roles} onChange={setPicked} />
+      <RoleBoxes id={name} value={roles} onChange={setPicked} managers={managers} />
       {user.status === "rejected" ? <Badge tone="grey">Rejected</Badge> : null}
       {changed ? (
-        <Button disabled={act.busy} onClick={save} aria-label={`Save roles for ${displayName(user)}`}>
+        <Button disabled={act.busy} onClick={save} aria-label={`Save roles for ${name}`}>
           Save roles
         </Button>
       ) : null}
-      {act.error ? <Alert tone="error">{errorText(act.error)}</Alert> : null}
+      {act.error && !confirming ? <Alert tone="error">{errorMessage(act.error)}</Alert> : null}
+      <ConfirmDialog
+        open={confirming}
+        title={title}
+        confirmLabel={label}
+        destructive
+        busy={act.busy}
+        error={act.error ? errorMessage(act.error) : undefined}
+        onConfirm={() => void send()}
+        onCancel={() => setConfirming(false)}
+      >
+        {dropsManager ? <p>{mgrBody}</p> : null}
+        {dropsDeveloper ? <p>{devBody}</p> : null}
+      </ConfirmDialog>
     </div>
   );
 }
@@ -100,23 +169,34 @@ function GrantPanel({
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
+  const ownAvailable = user.has_own_tokens ?? user.balance_tokens !== null;
+  const team = user.team ?? null;
+  const both = ownAvailable && team !== null;
+  // The kind of tokens a Grant adds to: only one exists for most people; with both there is no default (UX 5.1, T5).
+  const [kind, setKind] = useState<"own" | "team" | undefined>(both ? undefined : team !== null && !ownAvailable ? "team" : "own");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
-  const [local, setLocal] = useState<{ amount?: string; reason?: string }>({});
+  const [local, setLocal] = useState<{ amount?: string; reason?: string; kind?: string }>({});
   const [confirmReset, setConfirmReset] = useState(false);
   const grant = useAction();
   const reset = useAction();
   const panelRef = usePanelFocus<HTMLElement>(onClose);
+  const name = displayName(user);
 
   const submitGrant = async () => {
     const n = Number(amount);
     const errs: typeof local = {};
+    if (both && !kind) errs.kind = "Choose where to add the tokens.";
     if (amount.trim() === "" || !Number.isFinite(n) || n === 0) errs.amount = "Enter a non-zero number.";
+    else if (kind === "team" && team && n < 0 && -n > team.left_tokens)
+      errs.amount = `${name} has ${tokensText(team.left_tokens, { team: true })} left. A correction can remove at most ${formatTokens(team.left_tokens)}.`;
     if (reason.trim() === "") errs.reason = "A reason is required.";
     setLocal(errs);
-    if (errs.amount || errs.reason) return;
-    if (await grant.run(() => grantTokens(user.id, { amount_tokens: n, reason: reason.trim() })))
-      onDone(`Granted ${formatTokens(n, { signed: true })} tokens to ${displayName(user)}.`);
+    if (errs.amount || errs.reason || errs.kind) return;
+    // `kind` is sent only for team tokens: an own-token grant is the request an older API knows.
+    const body = { amount_tokens: n, reason: reason.trim(), ...(kind === "team" ? { kind: "team" as const } : {}) };
+    if (await grant.run(() => grantTokens(user.id, body)))
+      onDone(`Granted ${tokensText(n, { team: kind === "team", signed: true })} to ${name}.`);
   };
   const askReset = () => {
     if (reason.trim() === "") {
@@ -130,18 +210,50 @@ function GrantPanel({
   const doReset = async () => {
     if (await reset.run(() => resetBalance(user.id, reason.trim()))) {
       setConfirmReset(false);
-      onDone(`Reset ${displayName(user)} to ${formatTokens(list.default_allowance_tokens)} tokens.`);
+      onDone(`Reset ${name} to ${tokensText(list.default_allowance_tokens)}.`);
     }
   };
   const holds = user.active_holds.map((h) => h.setup_name).join(", ");
 
+  const grantError = (e: NonNullable<typeof grant.error>): string => {
+    if (e.code === "team_tokens_insufficient" && typeof e.details?.team_tokens_left === "number")
+      return `${name} has ${tokensText(e.details.team_tokens_left, { team: true })} left. A correction can remove at most ${formatTokens(e.details.team_tokens_left)}.`;
+    if (e.code === "no_own_tokens") return `${name} has no own tokens. Give them the Developer or Admin role first.`;
+    return errorText(e);
+  };
+
   return (
     <aside ref={panelRef} className={`${shared.panel} ${shared.side}`} aria-label="Grant tokens">
-      <h2>Grant tokens to {displayName(user)}</h2>
-      <p className={shared.sub}>
-        Balance {formatTokens(user.balance_tokens)}
-        {holds ? ` · burning ${formatRate(user.burn_per_hour_tokens)} tokens / h on ${holds}` : ""}
-      </p>
+      <h2>Grant tokens to {name}</h2>
+      {ownAvailable ? (
+        <p className={shared.sub}>
+          Balance {formatTokens(user.balance_tokens)}
+          {holds ? ` · burning ${formatRate(user.burn_per_hour_tokens)} tokens / h on ${holds}` : ""}
+        </p>
+      ) : null}
+      {team ? (
+        <p className={shared.sub}>
+          Team tokens {formatTokens(team.left_tokens)} left of {formatTokens(team.monthly_next_tokens)} monthly
+        </p>
+      ) : null}
+      {both ? (
+        <fieldset className={shared.fieldset}>
+          <legend className={shared.legend}>Add to</legend>
+          <div className={shared.row}>
+            <label className={shared.check}>
+              <input type="radio" name="grant-kind" checked={kind === "own"} onChange={() => setKind("own")} />
+              Own tokens
+            </label>
+            <label className={shared.check}>
+              <input type="radio" name="grant-kind" checked={kind === "team"} onChange={() => setKind("team")} />
+              Team tokens
+            </label>
+          </div>
+          {local.kind ? <span style={{ color: "var(--color-red)", fontSize: "var(--fs-13)" }}>{local.kind}</span> : null}
+        </fieldset>
+      ) : team && !ownAvailable ? (
+        <p className={shared.sub}>Adds to {possessive(name)} team tokens.</p>
+      ) : null}
       <Field label="Amount" error={local.amount} hint="Negative amounts correct mistakes.">
         {(p) => <Input {...p} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />}
       </Field>
@@ -152,26 +264,28 @@ function GrantPanel({
         Unused tokens expire <Time iso={list.period_ends_at} />; debt carries into the next period. Both actions
         are written to the audit log.
       </p>
-      {grant.error ? <Alert tone="error">{errorText(grant.error)}</Alert> : null}
+      {grant.error ? <Alert tone="error">{grantError(grant.error)}</Alert> : null}
       <div className={shared.row}>
         <Button variant="primary" disabled={grant.busy} onClick={submitGrant}>
           Grant tokens
         </Button>
-        <Button disabled={grant.busy || reset.busy} onClick={askReset}>
-          Reset to {formatTokens(list.default_allowance_tokens)}
-        </Button>
+        {ownAvailable && kind !== "team" ? (
+          <Button disabled={grant.busy || reset.busy} onClick={askReset}>
+            Reset to {formatTokens(list.default_allowance_tokens)}
+          </Button>
+        ) : null}
         <Button onClick={onClose}>Cancel</Button>
       </div>
       <ConfirmDialog
         open={confirmReset}
-        title={`Reset ${displayName(user)}'s balance?`}
+        title={`Reset ${name}'s balance?`}
         confirmLabel="Reset balance"
         busy={reset.busy}
-        error={reset.error ? errorText(reset.error) : undefined}
+        error={reset.error ? (reset.error.code === "no_own_tokens" ? grantError(reset.error) : errorText(reset.error)) : undefined}
         onConfirm={doReset}
         onCancel={() => setConfirmReset(false)}
       >
-        Sets the balance to {formatTokens(list.default_allowance_tokens)} tokens and clears carried debt. Reason: {reason}
+        Sets the balance to {tokensText(list.default_allowance_tokens)} and clears carried debt. Reason: {reason}
       </ConfirmDialog>
     </aside>
   );
@@ -181,8 +295,15 @@ export default function Page() {
   const session = useSession();
   const users = useApi(listUsers, [], { pollMs: POLL_MS });
   const pending = useApi(listPending, [], { pollMs: POLL_MS });
-  const [grantFor, setGrantFor] = useState<number>();
-  const [notice, setNotice] = useState<string>();
+  // Teams > Manager details sends the admin here with `?grant=<id>` to open that person's Grant panel.
+  const inRouter = useInRouterContext();
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- a router either wraps the page for its whole life or never does
+  const search = inRouter ? useLocation().search : "";
+  const [grantFor, setGrantFor] = useState<number | undefined>(() => {
+    const id = Number(new URLSearchParams(search).get("grant"));
+    return Number.isInteger(id) && id > 0 ? id : undefined;
+  });
+  const [notice, setNotice] = useState<ReactNode>();
 
   const refetch = () => {
     users.reload();
@@ -210,6 +331,8 @@ export default function Page() {
 
   const list = users.data;
   const everyone = list.users.filter((u) => u.status !== "pending");
+  // v1.7.0 sends `has_own_tokens` on every user. Without it this is an older API: no Manager checkbox, Team column or team grants.
+  const managers = list.users.some((u) => u.has_own_tokens !== undefined);
   const target = grantFor === undefined ? undefined : everyone.find((u) => u.id === grantFor);
 
   return (
@@ -227,8 +350,9 @@ export default function Page() {
               <PendingRow
                 key={u.id}
                 user={u}
-                onDone={() => {
-                  setNotice(undefined);
+                managers={managers}
+                onDone={(n) => {
+                  setNotice(n);
                   refetch();
                 }}
               />
@@ -269,8 +393,48 @@ export default function Page() {
                 key: "role",
                 header: "Role",
                 render: (u) =>
-                  u.is_local_admin ? <Badge tone="grey">Admin · fixed</Badge> : <RoleCell key={u.roles.join()} user={u} onDone={refetch} />,
+                  u.is_local_admin ? <Badge tone="grey">Admin · fixed</Badge> : <RoleCell
+                      key={u.roles.join()}
+                      user={u}
+                      managers={managers}
+                      onDone={(n) => {
+                        setNotice(n);
+                        refetch();
+                      }}
+                    />,
               },
+              ...(managers
+                ? [
+                    {
+                      key: "team",
+                      header: "Team",
+                      width: "260px",
+                      render: (u: AdminUser) =>
+                        u.is_local_admin ? (
+                          "—"
+                        ) : (
+                          <>
+                            <div className={shared.sub}>
+                              {u.manager ? (
+                                <>
+                                  Reports to <Clip text={u.manager.display_name} max={24} />
+                                </>
+                              ) : (
+                                "No manager"
+                              )}
+                            </div>
+                            {u.team ? (
+                              <div className={shared.sub}>
+                                {u.team.monthly_set
+                                  ? `Manages ${u.team.direct_report_count} · ${tokensText(u.team.monthly_next_tokens, { team: true })} / month`
+                                  : `Manages ${u.team.direct_report_count} · monthly team tokens not set`}
+                              </div>
+                            ) : null}
+                          </>
+                        ),
+                    },
+                  ]
+                : []),
               {
                 key: "tokens",
                 header: "Tokens left",
@@ -301,7 +465,7 @@ export default function Page() {
                 header: "",
                 align: "right",
                 render: (u) =>
-                  u.is_local_admin || u.roles.length === 0 || u.balance_tokens === null ? null : (
+                  u.is_local_admin || u.roles.length === 0 || (u.balance_tokens === null && !u.team) ? null : (
                     <Button
                       onClick={() => {
                         setNotice(undefined);
@@ -328,12 +492,13 @@ export default function Page() {
               setGrantFor(undefined);
               setNotice(message);
               refetch();
+              notifyMeChanged();
             }}
           />
         ) : null}
       </div>
 
-      <Preapprovals />
+      <Preapprovals managers={managers} />
     </div>
   );
 }

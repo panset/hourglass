@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { useBrowserZone } from "../test/browserZone";
 import {
   formatDay,
   formatUtc,
@@ -12,6 +13,8 @@ import {
   formatRate,
   formatPeriod,
   formatTokens,
+  formatMonthStart,
+  tokensText,
 } from "./format";
 
 describe("formatTokens", () => {
@@ -91,5 +94,41 @@ describe("zones and day labels", () => {
   });
   it("formatDay uses the API date unchanged", () => {
     expect(formatDay("2026-11-01")).toBe("Nov 1");
+  });
+});
+
+describe("formatMonthStart (D4)", () => {
+  useBrowserZone("America/Los_Angeles"); // Dec 1 00:00Z is Nov 30 here
+
+  it("the test browser really is behind UTC", () => {
+    expect(new Date("2027-01-01T00:00:00Z").getDate()).toBe(31);
+  });
+  it("shows the deployment's calendar date, not the instant in the browser's zone", () => {
+    expect(formatMonthStart("2027-01-01T00:00:00Z")).toBe("Jan 1"); // UTC deployment; the browser's own zone says Dec 31
+    expect(formatDate("2027-01-01T00:00:00Z")).toBe("Dec 31");
+  });
+  it("holds for deployments ahead of and behind UTC", () => {
+    expect(formatMonthStart("2026-12-31T23:00:00Z")).toBe("Jan 1"); // Paris
+    expect(formatMonthStart("2026-12-31T15:00:00Z")).toBe("Jan 1"); // Tokyo
+    expect(formatMonthStart("2027-01-01T08:00:00Z")).toBe("Jan 1"); // Los Angeles
+    expect(formatMonthStart("2026-12-01T05:00:00Z")).toBe("Dec 1"); // New York
+  });
+  it("is a dash for a bad value", () => {
+    expect(formatMonthStart("nope")).toBe("—");
+  });
+});
+
+describe("tokensText (D6)", () => {
+  it("is singular for exactly one", () => {
+    expect(tokensText(1)).toBe("1 token");
+    expect(tokensText(1, { team: true })).toBe("1 team token");
+    expect(tokensText(1, { fixed: 1 })).toBe("1.0 token");
+    expect(tokensText(-1)).toBe("−1 token");
+  });
+  it("is plural otherwise", () => {
+    expect(tokensText(0)).toBe("0 tokens");
+    expect(tokensText(1.5)).toBe("1.5 tokens");
+    expect(tokensText(2, { team: true })).toBe("2 team tokens");
+    expect(tokensText(5, { signed: true })).toBe("+5 tokens");
   });
 });

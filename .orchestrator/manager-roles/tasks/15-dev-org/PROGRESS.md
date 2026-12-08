@@ -1,0 +1,3 @@
+- 2026-12-07 read brief, API, compose; starting image build (hourglass only; vcsim image reused)
+- image hourglass:dev built from tree (exit 0). Wrote deploy/dev-org/{compose.yaml,realm-devorg.json,config.yaml,seed.yaml,seed.py,dev-org.sh}. Next: reset-clean up, seed, test repeat
+- 2026-12-07 all proofs done; stack down with data kept; RESULT.md written

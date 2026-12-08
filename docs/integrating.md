@@ -31,6 +31,7 @@ This section is for a service that was built against an earlier release and alre
 - `GET /api/v1/integration/state` gains a top-level `weights` object and a `weight` object on every setup. If your parser rejects unknown fields, relax it before the upgrade.
 - Charges are the same as before for as long as reported weights stay off, and they are off until an admin turns them on.
 - Your token and its scopes are unchanged. No existing account gains the new scope.
+- Release v1.7.0 adds the Manager role. Nothing in the integration API changes (it exposes no roles or balances), but the webhook payloads can show it: `user.roles` can now contain `manager`, and the `users` count of `period.closed` counts the people for whom the month-end job wrote a row. Treat a role value you do not know as valid.
 
 **What is new.**
 
@@ -568,6 +569,8 @@ Hourglass sends each event as an HTTP `POST` with a JSON body to the URL in the 
   "data": {}
 }
 ```
+
+**Roles and ledger types can grow.** `user.roles` holds any of `developer`, `admin` and `manager` (a person can hold several; an empty list means unassigned), and `manager` alone does not let someone acquire a setup. The ledger entry types of `GET /api/v1/me/ledger` gained `assignment` and `takeback`. Consumers must tolerate a role or entry type they do not know and must not fail on it.
 
 Times are RFC 3339 in UTC; `time` may carry fractional seconds of any length, so use a real parser. `hold.released` has `data` of `{"forced": false, "reason": "..."}`, plus `"service_account": "<name>"` when a service account released the hold; `poll.failed` has `data.error`; other events have `{}`.
 

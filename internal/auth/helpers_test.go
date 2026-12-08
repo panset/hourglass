@@ -82,7 +82,8 @@ func newStore(t *testing.T) *store.Store {
 }
 
 // newEnv builds a Service with a fake clock and a mux carrying the auth
-// routes plus stand-in data routes behind RoleRoute and AdminRoute.
+// routes plus stand-in data routes behind RoleRoute, AdminRoute and
+// ManagerRoute.
 func newEnv(t *testing.T, cfg Config, opts ...Option) *env {
 	t.Helper()
 	e := &env{t: t, st: newStore(t), clock: hourglasstest.NewFakeClock(t0), em: &fakeEmitter{}, logs: &syncBuffer{}}
@@ -105,6 +106,8 @@ func newEnv(t *testing.T, cfg Config, opts ...Option) *env {
 	mux.Handle("POST /api/v1/setups/{id}/acquire", svc.RoleRoute(ok))
 	mux.Handle("GET /api/v1/admin/users", svc.AdminRoute(ok))
 	mux.Handle("PUT /api/v1/admin/settings", svc.AdminRoute(ok))
+	mux.Handle("GET /api/v1/team", svc.ManagerRoute(ok))
+	mux.Handle("POST /api/v1/team/assignments", svc.ManagerRoute(ok))
 	e.h = svc.CORS(svc.Authenticate(mux))
 	return e
 }

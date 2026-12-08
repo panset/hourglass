@@ -24,6 +24,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,6 +47,7 @@ type scaleEnv struct {
 	hold   sess // a developer who holds setups
 	admin  sess
 	free   sess   // a developer with no hold
+	mgr    sess   // a manager + developer whose team is every developer (manager roles, MGR-9)
 	svc    string // a service token with every scope
 	polls  int
 	seeded time.Duration
@@ -134,6 +136,36 @@ func seedScale(t *testing.T, sh scaleShape) *scaleEnv {
 	}
 	e.seeded = time.Since(t0)
 	e.hold, e.admin, e.free = e.devs[1], e.devs[0], e.devs[len(e.devs)-1]
+	// Manager roles: a manager over every developer, half of them through a
+	// sub-manager, with team tokens, an assignment and a take-back, so the
+	// team routes read real rows and their statement count can be compared
+	// between the two sizes.
+	e.mgr = b.newUser("scale-manager", store.StatusActive, store.RoleDeveloper, store.RoleManager)
+	sub := b.newUser("scale-sub-manager", store.StatusActive, store.RoleManager)
+	if err := b.st.SetReportingLine(ctx, sub.user.ID, e.mgr.user.ID, nil, b.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for i, d := range e.devs {
+		m := e.mgr.user.ID
+		if i%2 == 1 {
+			m = sub.user.ID
+		}
+		if err := b.st.SetReportingLine(ctx, d.user.ID, m, nil, b.clk.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := b.led.GrantTeam(ctx, b.admin.ID, e.mgr.user.ID, 100000, "scale"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.led.Assign(ctx, e.mgr.user.ID, e.devs[2].user.ID, "own", 5000, "scale"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.led.Assign(ctx, e.mgr.user.ID, sub.user.ID, "team", 5000, "scale"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.led.TakeBack(ctx, e.mgr.user.ID, e.devs[2].user.ID, "own", 1000, "scale", nil); err != nil {
+		t.Fatal(err)
+	}
 	// A stored pressure report and a deployment report naming every other setup.
 	e.svc = b.mintServiceAccount("scale-svc", allScopes()...).token
 	rep := reported.New(b.st, b.clk)
@@ -179,9 +211,12 @@ func (e *scaleEnv) scaleRoutes() []scaleRoute {
 		switch r.Access {
 		case AccessAdmin:
 			who, s = "admin", &e.admin
+		case AccessManager:
+			who, s = "manager", &e.mgr
 		case AccessPublic:
 			who, s = "none", nil
 		}
+		path = strings.ReplaceAll(path, "{id}", fmt.Sprint(e.mgr.user.ID))
 		out = append(out, scaleRoute{who: who, s: s, path: path})
 		switch path {
 		case "/api/v1/setups":

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin: teams</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#1D4ED8}a:hover{color:#1E3A8A}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;padding:10px 12px;font-size:12px;font-weight:600;color:#5C5C5C;border-bottom:1px solid #BDBDBD;white-space:nowrap}
+td{padding:10px 12px;border-bottom:1px solid #E6E6E6;vertical-align:middle}
+.tg{display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-size:13px;color:#5C5C5C;vertical-align:middle}.tgb{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;box-sizing:border-box;border:1px solid #8A8A8A;border-radius:6px;background:#F4F4F4;color:#1A1A1A;font-size:16px}.r{text-align:right}.m{font-size:12px;color:#5C5C5C;display:block}.b{min-height:44px;padding:0 16px;border-radius:6px;font:inherit;font-size:14px;cursor:pointer;background:#FFFFFF;color:#1A1A1A;border:1px solid #8A8A8A}
+.card{border:1px solid #BDBDBD;border-radius:8px;padding:20px;display:flex;flex-direction:column;gap:6px}.cap{font-size:12px;color:#5C5C5C}.val{font-size:28px;font-weight:600}.sub{font-size:13px;color:#5C5C5C}
+</style>
+</helmet>
+<div style="font-family: Inter, system-ui, sans-serif; color: #1A1A1A; background: #FFFFFF; min-height: 1100px">
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 24px; padding: 12px 32px; border-bottom: 1px solid #BDBDBD">
+<strong style="font-size: 18px">Hourglass</strong>
+<nav aria-label="Main" style="display: flex; flex-wrap: wrap; align-items: center; gap: 20px; font-size: 14px; flex: 1 1 320px">
+<a href="Main.dc.html" style="text-decoration: none; padding: 10px 0">My usage</a>
+<a href="Setups.dc.html" style="text-decoration: none; padding: 10px 0">Setups</a>
+<span style="font-size: 12px; color: #5C5C5C; padding-left: 12px; border-left: 1px solid #BDBDBD">Admin</span>
+<a href="AdminUsers.dc.html" style="text-decoration: none; padding: 10px 0">Users</a>
+<a href="AdminTeams.dc.html" aria-current="page" style="color: #1A1A1A; font-weight: 600; text-decoration: none; border-bottom: 2px solid #1A1A1A; padding: 10px 0">Teams</a>
+<a href="AdminSetups.dc.html" style="text-decoration: none; padding: 10px 0">Setup inventory</a>
+<a href="AdminSettings.dc.html" style="text-decoration: none; padding: 10px 0">Settings</a>
+<a href="#audit" style="text-decoration: none; padding: 10px 0">Audit log</a>
+</nav>
+<span style="padding: 6px 12px; border: 1px solid #B45309; border-radius: 999px; font-size: 13px; color: #92400E">Lab 82% · 2×</span>
+<span style="font-size: 14px; font-weight: 600">300 tokens</span>
+<span style="font-size: 14px">Riley Admin</span>
+<a href="#signout" style="font-size: 14px">Sign out</a>
+</header>
+<main style="max-width: 1216px; margin: 0 auto; padding: 32px; display: flex; flex-direction: column; gap: 28px">
+<div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:12px"><h1 style="margin: 0; font-size: 26px; font-weight: 600">Teams</h1><span class="sub">Only admins change teams. Every change is written to the audit log.</span></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px"><div class="card"><span class="cap">Managers</span><span class="val">3</span><span class="sub">2 with team members</span></div><div class="card"><span class="cap">Monthly team tokens</span><span class="val">1,000</span><span class="sub">this month · 1,300 from Dec 1</span></div><div class="card"><span class="cap">Not in a team</span><span class="val">14</span><span class="sub">people with a role and no manager</span></div></div>
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center"><input type="search" aria-label="Find a person" placeholder="Name or email" style="min-height: 44px; padding: 0 12px; border: 1px solid #8A8A8A; border-radius: 6px; font: inherit; font-size: 14px; width: 260px"><a href="#expand" style="font-size: 13px">Expand all</a> · <a href="#collapse" style="font-size: 13px">Collapse all</a></div>
+<div style="overflow-x: auto"><table aria-label="Teams"><thead><tr><th>Person</th><th class="r">Monthly team tokens</th><th class="r">Team tokens left</th><th class="r">Tokens left</th><th></th></tr></thead><tbody>
+<tr><td style="padding-left:12px"><strong><span style="color:#1D4ED8">Carla Senior</span></strong> <span class="tg"><span class="tgb">&#9662;</span>2 direct reports</span><span class="m">Manager</span></td><td class="r">800<span class="m"></span></td><td class="r">420.0</td><td class="r">—</td><td class="r"><button type="button" class="b">Add people</button> <button type="button" class="b">Monthly tokens</button> </td></tr>
+<tr><td style="padding-left:32px"><strong><span style="color:#1D4ED8">Ana Lead</span></strong> <span class="tg"><span class="tgb">&#9662;</span>3 direct reports</span><span class="m">Manager, Developer</span></td><td class="r">500<span class="m">800 from Dec 1</span></td><td class="r">120.0</td><td class="r">210.0</td><td class="r"><button type="button" class="b">Add people</button> <button type="button" class="b">Monthly tokens</button> <button type="button" class="b">More ▾</button> </td></tr>
+<tr><td style="padding-left:52px"><strong>Priya N.</strong><span class="m">Developer</span></td><td class="r"><span class="m"></span></td><td class="r"></td><td class="r"><span style="color:#92400E;font-weight:600">−12.0</span></td><td class="r"><button type="button" class="b">Move</button> <button type="button" class="b">Remove</button> </td></tr>
+<tr><td style="padding-left:52px"><strong>Sam Lee</strong><span class="m">Developer</span></td><td class="r"><span class="m"></span></td><td class="r"></td><td class="r">61.0</td><td class="r"><button type="button" class="b">Move</button> <button type="button" class="b">Remove</button> </td></tr>
+<tr><td style="padding-left:32px"><strong><span style="color:#1D4ED8">Ben Lead</span></strong><span class="m">Manager · No team members yet</span></td><td class="r">0<span class="m"></span></td><td class="r">0.0</td><td class="r">—</td><td class="r"><button type="button" class="b">Add people</button> <button type="button" class="b">Monthly tokens</button> <button type="button" class="b">More ▾</button> </td></tr>
+<tr><td style="padding-left:32px"><strong>Dana Dev</strong><span class="m">Developer</span></td><td class="r"><span class="m"></span></td><td class="r"></td><td class="r">142.0</td><td class="r"><button type="button" class="b">Move</button> <button type="button" class="b">Remove</button> </td></tr>
+</tbody></table></div>
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Not in a team · 14</h2>
+<div style="overflow-x: auto"><table aria-label="Not in a team"><thead><tr><th>Person</th><th>Role</th><th></th></tr></thead><tbody><tr><td><strong>Zed Z.</strong><span class="m">zed@northwind.example</span></td><td>Developer</td><td class="r"><button type="button" class="b">Add to a team</button> </td></tr></tbody></table></div>
+<p class="sub" style="margin:0">Add people, Move, Remove, Monthly tokens and Manager details are D101 dialogs. See docs/ui-notes.md, Teams.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1100}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

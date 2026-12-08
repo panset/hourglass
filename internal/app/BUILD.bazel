@@ -46,6 +46,7 @@ go_test(
         "storedreports_test.go",
         "upgrade_test.go",
         "upgrade_v110_test.go",
+        "upgrade_v161_test.go",
     ],
     # UPG-1: the database and the numbers recorded from the release at d96a950.
     data = [
@@ -54,6 +55,9 @@ go_test(
         # WGT-19: the database and the numbers recorded from the release v1.1.0.
         "//:testdata/upgrade-v1.1.0/hourglass.sqlite3",
         "//:testdata/upgrade-v1.1.0/responses.json",
+        # UPG-4: the database and the numbers recorded from the release v1.6.1.
+        "//:testdata/upgrade-v1.6.1/hourglass.sqlite3",
+        "//:testdata/upgrade-v1.6.1/responses.json",
     ],
     embed = [":app"],
     deps = [

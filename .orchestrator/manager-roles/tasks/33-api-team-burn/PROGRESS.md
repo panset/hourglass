@@ -1,0 +1,3 @@
+- 2026-12-08 Checked: no per-member team burn existed (only cards.burn_per_hour_tokens). Added `team_burn` on TeamMember.
+- 2026-12-08 Decision: separate nullable object (not inside `team`, which is manager-role only) so anyone with people under them gets it; sums milli-tokens from the already-loaded per-member burn, no extra query.
+- 2026-12-08 openapi.yaml updated, `npm run gen:api` run, test TestMGR10_TeamBurnPerMember added, full go build/vet/test pass.

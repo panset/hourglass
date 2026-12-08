@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-01
+Last updated: 2026-12-07
 
 Status of Hourglass v1 against the spec in [SPEC.md](SPEC.md). Decisions are
 in [decisions.md](decisions.md). The task-by-task record (briefs, results,
@@ -197,6 +197,36 @@ UX acceptance: the designer measured all 36 checks of the specification's sectio
 - The change-password and not-authorized pages keep the centred single column; the designer recommends moving them to the split layout in a follow-up.
 - A deployment that sets a name and no logo shows the built-in mark beside its name, and large on the sign-in page, by the rule that each branding setting is independent. The designer lists it as a decision for the owner.
 - Focus rings and screen-reader output were checked through the accessibility tree and computed styles, not with a screen reader.
+
+## Manager roles, teams and team tokens (owner-directed, 2026-12-07; release v1.7.0)
+
+Built on the branch `manager-roles`, cut from `main` at `91982db` (release `v1.6.1`), to [design/manager-roles.md](design/manager-roles.md) (D106 to D122; requirements MGR-1 to MGR-13 and UPG-4). The task record is under `.orchestrator/manager-roles/`. The owner tested it by hand, asked for four rounds of changes to My team (D118 to D120) and on 2026-12-08 approved the merge and the release as `v1.7.0`. When this entry was written nothing was committed, merged or tagged; the final run on the frozen tree and the release steps came after it. `docs/SPEC.md` is not edited; the edits its source needs are listed in D115.
+
+**Built**
+
+- The `manager` role, in the same per-person set as `developer` and `admin`. Only `developer` and `admin` can acquire a setup, so a manager-only user cannot, has no own tokens and no monthly allowance (MGR-1, MGR-12; D110).
+- Teams: an admin builds the hierarchy (one manager per person, no cycles, chains of at most 63 lines, a stale dialog refused with nothing written); a senior manager sees the whole tree below them (MGR-2, MGR-10; D112). The manager role cannot be removed while the person has reportees, and removing it expires their unassigned team tokens (MGR-3).
+- Team tokens: an admin sets each manager's start-of-month amount (the first one is credited at once); the unassigned part expires at month end and the pool refills to the admin's amount; an admin can also grant to a manager's team tokens (MGR-4, MGR-5, MGR-11; D107, D111). They live in their own append-only ledger, and every assignment and take-back is one row in `transfers` (MGR-8).
+- A manager assigns team tokens to anyone in their team, at any depth, and takes them back under the admin setting `manager_take_back` (`assigned_only` by default, or `anything_left`); a take-back needs a reason, and transfers before an in-period expiry or reset do not count (MGR-6, MGR-7; D109, D117).
+- A manager sees, for each person in their team, tokens left, what is burning, projected run-out and tokens per day, and for anyone with people under them what that team burns (`team_burn`, D119); a person sees who their manager is, and the ledger names each assignment and take-back; a manager outside the viewer's view is shown as "Another manager" (MGR-9, MGR-10; D116).
+- One migration, `0009_manager_roles`, copying `user_roles` and `ledger` in one transaction (D108); nine new routes and additive changes to `GET /me`, `GET /me/ledger`, the admin users and the settings, all in `api/openapi.yaml` and the generated UI types.
+- UI: My team (one name-or-email box, Expand all / Collapse all, sorting by column header inside the tree, a per-manager expand button, a header row pinned at 1228 px and wider; D118 to D120) and Teams pages, the Manager role on Users and pre-approvals, the Managers card on Settings, team tokens on My usage and in the top bar, and wireframes (`docs/wireframes/project/MyTeam.dc.html`, `AdminTeams.dc.html`).
+- Upgrade tests against a database recorded from the published `v1.6.1` (`testdata/upgrade-v1.6.1/`): the application starts on a copy and migrates it in one step, every row, balance and setting is kept, 136 recorded responses are reproduced with only the named additions, the month rollover gives what v1.6.1 gave, and a failed migration leaves a database v1.6.1 still opens (UPG-4; D113).
+- A local dummy organization for hand testing, `deploy/dev-org/dev-org.sh` (eleven people in the invented Northwind: a senior manager with three direct reports, two of them managers with three reports each, and one developer with no manager; `scale` grows it to four managers with 20 developers each, about 85 people), on ports 8090 and 8095 (D114, D121).
+- Documentation: `docs/design/manager-roles.md`, D106 to D122, the upgrade section "Upgrading to v1.7.0" in `docs/deploying.md`, the notes in `docs/integrating.md`, "Manager roles" in `docs/ui-notes.md`, and the section on the dummy organization in `deploy/README.md`.
+
+Checked so far: independent verification (tasks 16, 20, 22, 36 and 38) found no blockers; its defects were fixed (D116, D117) and `./ci.sh` was green (41 targets) after the last tweak. The new end-to-end `managers` spec exists (`e2e/browser/tests/managers.spec.ts`). The final run on the frozen tree (task 23, 2026-12-08) passed with nothing skipped: `./ci.sh` (41 targets), 858 Go tests and 513 UI tests; the 16 upgrade tests on the recorded v1.6.1 database (136 responses reproduced, 11 added fields); the published `v1.6.1` images upgraded to images built from this tree, bundled and split, on real volumes (58 responses per stack with only the 11 added fields, every row kept, schema 8 to 9, an active hold keeps burning, the v1.6.1 UI works on the new API); both end-to-end modes (18 acceptance and 10 manager steps each) and the integration mode (22 steps); and the dummy organization built from scratch in both shapes.
+
+**Not finished, not verified, or left as is**
+
+- After a failed migration the database is unchanged at schema 8 and the published `v1.6.1` image serves it again (run in the final run, on a clone with a planted bad row). The v1.6.1 API refuses a database that has been migrated ("schema version 9 is newer"), so going back after a successful upgrade needs the backup. The month rollover on a really upgraded database was run on the bundled deployment only; the split one shares the binary and is covered by the Go test.
+- The migration copies the whole ledger: about 1.4 s for 300 000 rows on a copy, and the file stays about one ledger copy larger until an offline `VACUUM` (D108). The figures come from a synthetic ledger.
+- The owner used My team and the transfer dialogs by hand in the dummy organization. A 390 px viewport was checked in emulated Chromium only (no sideways page scroll, controls usable), never on a phone; the pinned header was seen in Chrome at 1300 px and emulated at other widths.
+- Kept as built, by the owner's go-ahead (D122): an amount set after a month at 0 is credited at once; manager-only users see setup holders on Setups; a v1.6.1 Users page can drop the manager role during split-deployment skew; the dialog preview lines; month-start dates are exact only from UTC-11 to UTC+12 (an exact date needs a new API field).
+- Known and left: the pinned header on admin Teams starts at the shared 1228 px although that table is narrower; `setups.test.tsx` reports an unhandled error under shuffled order, and `brand.test.tsx` once timed out under three parallel Bazel runs (both unrelated to this feature).
+- Going back to `v1.6.1` after a successful upgrade needs the pre-upgrade backup. In split mode both images should be upgraded before anyone edits roles (D112(d)). That a v1.6.1 binary refuses a `manager` entry in a pre-approved users file appears to be so but was not run.
+- A manager's projected run-out in the dummy organization shows "not this month" until the holds have burned for about an hour (inference).
+- `docs/SPEC.md` and the spec's source still lack the manager requirements and table rows; D115 lists the edits they need.
 
 ## Milestones
 

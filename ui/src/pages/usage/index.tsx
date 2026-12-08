@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ApiError } from "../../api/client";
 import { getMe, getPressure } from "../../api/endpoints";
-import { Alert, Badge, Button, Select, Table, Time, useToast, zoneLabel } from "../../components";
+import { Alert, AppLink, Badge, Button, Select, Table, Time, useToast, zoneLabel } from "../../components";
 import { useApi } from "../../hooks/useApi";
 import { POLL_INTERVAL_MS } from "../../hooks/usePolling";
 import {
@@ -14,7 +14,9 @@ import {
   formatPeriod,
   formatRate,
   formatTokens,
+  tokensText,
 } from "../../lib/format";
+import { actorWithRelation, sessionHasOwnTokens } from "../../lib/team";
 import { useSession } from "../../shell/session";
 import { BarChart } from "./BarChart";
 import {
@@ -34,6 +36,9 @@ import { ledgerWeight } from "./weight";
 import styles from "./usage.module.css";
 
 const typeLabel = (e: LedgerEntry) => {
+  // The direction is named from the reader's side (UX 1, direction rule): this ledger is the person's own.
+  if (e.type === "assignment") return "Assigned to you";
+  if (e.type === "takeback") return "Taken back from you";
   const base = e.type.charAt(0).toUpperCase() + e.type.slice(1);
   if (e.type !== "debit") return base;
   // UI-13: the weight follows the multiplier; nothing is added when the API says the weight is unknown.
@@ -44,9 +49,12 @@ const typeLabel = (e: LedgerEntry) => {
   return parts.join(" · ");
 };
 
-const detail = (e: LedgerEntry) => {
+const detail = (e: LedgerEntry, managerName?: string) => {
   if (e.setup_name) return (e.entry_count ?? 1) > 1 ? `${e.setup_name} · ${e.entry_count} polls` : e.setup_name;
-  const parts = [e.actor_name, e.reason].filter(Boolean);
+  // A manager above the person's own manager is named with how far above (UX 6.2).
+  const actor =
+    e.type === "assignment" || e.type === "takeback" ? actorWithRelation(e.actor_name, e.actor_relation ?? undefined, managerName) : e.actor_name;
+  const parts = [actor, e.reason].filter(Boolean);
   return parts.join(": ");
 };
 
@@ -61,7 +69,10 @@ function Failed({ error }: { error: ApiError }) {
 export default function UsagePage() {
   const session = useSession();
   const toast = useToast();
-  const personal = !session.is_local_admin;
+  // The built-in admin has no tokens; a manager-only person has none either (T1): they get a pointer to My team instead.
+  const local = session.is_local_admin;
+  const managerOnly = !local && !sessionHasOwnTokens(session);
+  const personal = !local && !managerOnly;
   const [period, setPeriod] = useState<string | undefined>();
   const [view, setView] = useState<LedgerView>("day");
   // Cursors of the pages visited after the first: the page shown is cursors[cursors.length - 1], or the first page when empty.
@@ -149,6 +160,14 @@ export default function UsagePage() {
             </label>
           ) : null}
         </div>
+        {personal && me.data?.manager ? <p className={styles.sub} style={{ margin: 0 }}>Your manager is {me.data.manager.display_name}.</p> : null}
+        {personal && me.data?.latest_takeback ? (
+          <Alert tone="info">
+            {me.data.latest_takeback.actor_name ?? "A manager"} took back {tokensText(me.data.latest_takeback.amount_tokens)} on{" "}
+            {formatDate(me.data.latest_takeback.at)}
+            {me.data.latest_takeback.reason ? `: ${me.data.latest_takeback.reason}` : ""}.
+          </Alert>
+        ) : null}
 
         <div className={styles.cards}>
           {personal && me.error && !m ? <Failed error={me.error} /> : null}
@@ -163,8 +182,13 @@ export default function UsagePage() {
                 </div>
                 <div className={styles.sub}>
                   of {formatTokens(m.allowance_tokens)} allowance + {formatTokens(m.granted_tokens)} granted
+                  {m.assigned_to_you_tokens ? ` + ${formatTokens(m.assigned_to_you_tokens)} assigned to you` : ""}
+                  {m.taken_back_from_you_tokens ? ` − ${formatTokens(Math.abs(m.taken_back_from_you_tokens))} taken back from you` : ""}
                   {m.carryover_tokens !== 0 ? ` · ${formatTokens(m.carryover_tokens)} carried over` : ""}
                 </div>
+                {m.manager_can_take_back_allowance ? (
+                  <div className={styles.sub}>Your manager can take back unspent tokens, including your allowance.</div>
+                ) : null}
               </section>
               <section className={styles.card} aria-label="Burning now">
                 <div className={styles.caption}>Burning now</div>
@@ -208,7 +232,12 @@ export default function UsagePage() {
           </section>
         </div>
 
-        {!personal ? (
+        {managerOnly ? (
+          <Alert tone="info">
+            You have no tokens of your own: your role (manager) does not acquire setups. Your team tokens are on My team.{" "}
+            <AppLink to="/team">Go to My team</AppLink>
+          </Alert>
+        ) : !personal ? (
           <Alert tone="info">The built-in administrator has no balance, holds or ledger.</Alert>
         ) : (
           <>
@@ -275,7 +304,7 @@ export default function UsagePage() {
                       <p className={styles.sub}>No usage this period.</p>
                     ) : (
                       <>
-                        <p className={styles.total}>{formatTokens(usage.data.total_debited_tokens)} tokens debited</p>
+                        <p className={styles.total}>{tokensText(usage.data.total_debited_tokens)} debited</p>
                         <BarChart
                           days={usage.data.days}
                           highlightLast={!!currentPeriod && usage.data.period === currentPeriod}
@@ -316,7 +345,7 @@ export default function UsagePage() {
                     columns={[
                       { key: "when", header: `When (${zoneLabel()})`, nowrap: true, render: (e) => <Time iso={e.created_at} /> },
                       { key: "type", header: "Type", render: typeLabel },
-                      { key: "detail", header: "Detail", render: detail },
+                      { key: "detail", header: "Detail", render: (e) => detail(e, me.data?.manager?.display_name) },
                       { key: "amount", header: "Amount", align: "right", render: (e) => formatTokens(e.amount_tokens, { signed: true }) },
                       { key: "balance", header: "Balance", align: "right", render: (e) => formatTokens(e.balance_after_tokens) },
                     ]}

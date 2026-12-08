@@ -24,6 +24,11 @@ export function formatTokens(value: number | null | undefined, opts: FormatToken
   return opts.signed && value > 0 ? "+" + abs : abs;
 }
 
+/** "1 token", "2 tokens", "1 team token": an amount with its noun in the right number. */
+export function tokensText(value: number, opts: { team?: boolean; fixed?: number; signed?: boolean } = {}): string {
+  return `${formatTokens(value, { fixed: opts.fixed, signed: opts.signed })} ${opts.team ? "team " : ""}${Math.abs(value) === 1 ? "token" : "tokens"}`;
+}
+
 /** "2 d 4 h", "1 h 20 m", "40 min", "<1 min". Input is whole seconds. */
 export function formatDuration(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -70,6 +75,17 @@ export function formatDay(date: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
   if (!m) return date;
   return parts(`${m[1]}-${m[2]}-${m[3]}T12:00:00Z`, { month: "short", day: "numeric" }, "UTC");
+}
+
+/**
+ * "Jan 1" for a month-start instant. The API sends the deployment's month start as a UTC instant (Jan 1 00:00 in Paris is
+ * Dec 31 23:00Z, in Los Angeles Jan 1 08:00Z), and the deployment's zone is not sent to non-admins. The calendar date is
+ * therefore the nearest midnight in UTC (zones UTC-12 to UTC+12), never the instant converted to the browser's zone.
+ */
+export function formatMonthStart(iso: string): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "—";
+  return parts(new Date(t + 12 * 3600_000).toISOString(), { month: "short", day: "numeric" }, "UTC");
 }
 
 /** "Nov 18" */

@@ -1,0 +1,207 @@
+{
+  "realm": "hourglass",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "clients": [
+    {
+      "clientId": "hourglass",
+      "name": "Hourglass",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "dev-only-not-a-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:8090/auth/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "offline_access"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "carla",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "carla@northwind.example",
+      "firstName": "Carla",
+      "lastName": "Senior",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-carla",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "ana",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "ana@northwind.example",
+      "firstName": "Ana",
+      "lastName": "Lead",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-ana",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "ben",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "ben@northwind.example",
+      "firstName": "Ben",
+      "lastName": "Lead",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-ben",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "dana",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "dana@northwind.example",
+      "firstName": "Dana",
+      "lastName": "Dev",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-dana",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "priya",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "priya@northwind.example",
+      "firstName": "Priya",
+      "lastName": "N.",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-priya",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "sam",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "sam@northwind.example",
+      "firstName": "Sam",
+      "lastName": "Lee",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-sam",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "omar",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "omar@northwind.example",
+      "firstName": "Omar",
+      "lastName": "Reyes",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-omar",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "mei",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "mei@northwind.example",
+      "firstName": "Mei",
+      "lastName": "Tanaka",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-mei",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "luis",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "luis@northwind.example",
+      "firstName": "Luis",
+      "lastName": "Ortega",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-luis",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "nina",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "nina@northwind.example",
+      "firstName": "Nina",
+      "lastName": "Park",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-nina",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "tom",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "tom@northwind.example",
+      "firstName": "Tom",
+      "lastName": "K.",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-tom",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

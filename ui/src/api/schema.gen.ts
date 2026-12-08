@@ -514,6 +514,120 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's team at any depth, with every figure My team shows
+         * @description Manager roles (MGR-9, MGR-10). The caller's own team only: everyone
+         *     below them at any depth, and their own team tokens. No parameter names
+         *     another manager. A month rollover that is due runs first, so from
+         *     00:00 on the 1st the page shows the new month. The figures are read
+         *     in a constant number of statements however big the team is; they may
+         *     come from slightly different instants (display only: every write
+         *     re-checks). `members` is in "By manager" order: depth first from the
+         *     caller, at each level the managers first, then the others, each by
+         *     display name ignoring case. Each member with people under them has
+         *     `team_burn`, what those people burn now (null for a member with nobody
+         *     under them); `total_burn_per_hour_tokens` is the figure to sort a
+         *     manager row by. A manager who is not the caller, in the caller's team
+         *     or above the caller is named "Another manager", with no id, wherever
+         *     an actor appears. The maximum in `take_back` counts only transfers
+         *     made after the member's latest expiry of team tokens or reset of own
+         *     tokens this month. A caller without the manager role is 403
+         *     `forbidden` (admins see teams through the admin routes).
+         *
+         */
+        get: operations["getTeam"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/team/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's team tokens ledger for a period
+         * @description Newest first, by descending `id`, paged and rolled up exactly like `GET /api/v1/me/ledger`. `rollup=day` merges the entries of one type, direction, counterpart, kind and local day. `balance_after_tokens` is the running sum of the view's entries of the period. Entries of amount 0 are left out (they change nothing).
+         */
+        get: operations["listTeamLedger"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/team/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assign team tokens to someone in the caller's team
+         * @description MGR-6. From the caller's team tokens to anyone in their team, at any
+         *     depth: into their own tokens (`kind: own`, a developer or admin) or into
+         *     a sub-manager's team tokens (`kind: team`). The reason is optional.
+         *     Errors: 400 `validation` (`field` names it; the caller themselves is
+         *     `user_id`); 403 `forbidden` (no longer a manager); 404 `not_found`
+         *     (not in the caller's team, whether or not the user exists); 409
+         *     `team_tokens_insufficient` (`details.team_tokens_left`),
+         *     `kind_unavailable` (the person has no role with that kind of tokens).
+         *     The response carries the transfer only; the page refetches the team.
+         *
+         */
+        post: operations["createTeamAssignment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/team/takebacks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take back tokens from someone in the caller's team
+         * @description MGR-7. At most the maximum of the take-back setting (`take_back` in
+         *     `GET /api/v1/team`); the tokens return to the caller's team tokens.
+         *     The reason is required. `seen_mode` is the `take_back_mode` the dialog
+         *     showed; it is compared for own tokens only. Errors: 400 `validation`;
+         *     403 `forbidden`; 404 `not_found`; 409 `exceeds_max`
+         *     (`details.max_tokens`, `mode`), `nothing_to_take_back`
+         *     (`details.reason_code`, `mode`), `setting_changed` (own tokens only;
+         *     `details.max_tokens`, `mode`, `reason_code`), `kind_unavailable`.
+         *
+         */
+        post: operations["createTeamTakeback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -551,10 +665,14 @@ export interface paths {
         /**
          * Replace a user's role set
          * @description A non-empty set approves a pending (or rejected) user and credits the
-         *     allowance once per period. An empty set returns the user to
-         *     unassigned. Errors (409): `has_active_hold` (emptying the roles of a
-         *     user who holds a setup), `self_demote` (an admin removing their own
-         *     `admin`), `last_admin`, `local_admin_protected` (the local admin).
+         *     allowance once per period (to a user who can acquire). An empty set
+         *     returns the user to unassigned. Errors (409): `has_active_hold`
+         *     (leaving a user who holds a setup without developer or admin),
+         *     `self_demote` (an admin removing their own `admin`), `last_admin`,
+         *     `local_admin_protected` (the local admin), `has_team_members`
+         *     (removing `manager` while people report to them,
+         *     `details.direct_report_count`). Removing `manager` expires what is
+         *     left of their team tokens this month and deletes their monthly amount.
          *
          */
         put: operations["setUserRoles"];
@@ -599,7 +717,10 @@ export interface paths {
          * @description LED-4. Negative amounts are allowed for corrections; zero is 400
          *     `validation`. A reason is required. The target must have a role (else
          *     409 `conflict`) and a balance (the local admin is 409
-         *     `local_admin_protected`).
+         *     `local_admin_protected`). Own tokens for a user who cannot acquire
+         *     (manager only) is 409 `no_own_tokens`. With `kind: team` (MGR-11) the
+         *     target must hold the manager role (409 `not_a_manager`) and the
+         *     response's `entry` is the team tokens entry, with `kind: team`.
          *
          */
         post: operations["grantTokens"];
@@ -620,9 +741,141 @@ export interface paths {
         put?: never;
         /**
          * Reset a user's balance to the default allowance
-         * @description LED-5. A `reset` entry brings the balance to exactly the default allowance and clears carried debt. A reason is required. Same target rules as grants.
+         * @description LED-5. A `reset` entry brings the balance to exactly the default allowance and clears carried debt. A reason is required. Same target rules as grants (own tokens only; 409 `no_own_tokens` for a manager-only user).
          */
         post: operations["resetBalance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/manager": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a user to another manager, or remove them from their team
+         * @description MGR-2. `manager_id` null removes the user from their team.
+         *     `expected_manager_id` is the manager the dialog showed (null for none);
+         *     when it is not the stored one the answer is 409 `conflict` with
+         *     `field: expected_manager_id` and `details.current_manager_id`, and
+         *     nothing is written. An unchanged manager is 200 with no audit row.
+         *     Errors: 400 `validation` (a user reporting to themselves); 404; 409
+         *     `local_admin_protected`, `not_a_manager`, `hierarchy_cycle`
+         *     (`details.user_id`, `manager_id`), `hierarchy_too_deep`
+         *     (`details.max_depth`), `conflict` (stale, or the user is not active or
+         *     has no role). Audited as `user.manager`.
+         *
+         */
+        put: operations["setUserManager"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every team, the people outside any team and the cards
+         * @description MGR-2, MGR-4. `people` holds every manager and everyone with a
+         *     manager, by display name; the tree is built from `manager_id`.
+         *     `not_in_team` holds every active user with a role who is neither a
+         *     manager nor in a team. A month rollover that is due runs first.
+         *
+         */
+        get: operations["listAdminTeams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/teams/{id}/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A manager's team tokens ledger
+         * @description As `GET /api/v1/team/ledger`, for the user `id` (a former manager's history too). Unknown user is 404.
+         */
+        get: operations["listAdminTeamLedger"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/teams/{id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add people to a manager's team
+         * @description MGR-2. All or nothing. Each person is checked in request order against
+         *     the lines already written by this request: `expected_manager_id` must
+         *     be their stored manager (else 409 `conflict`, `field`
+         *     `people[i].expected_manager_id`, `details.current_manager_id`), they
+         *     must be active with a role and not the local admin (else 409
+         *     `conflict`, `field` `people[i].user_id`), and the line must not make a
+         *     cycle (409 `hierarchy_cycle`; the manager's own id is one) or a chain
+         *     longer than 63 (409 `hierarchy_too_deep`). People may come from other
+         *     teams (`moved`). Someone already in this team is a no-op. The manager
+         *     `id` must hold the manager role (409 `not_a_manager`); an unknown
+         *     person or manager is 404. Audited as `user.manager` per person.
+         *
+         */
+        post: operations["addTeamMembers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/teams/{id}/monthly-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a manager's monthly team tokens
+         * @description MGR-4. The amount each month starts with. A change applies from the
+         *     next month start (`applies_from`), except the first amount since the
+         *     user last became a manager, which is also credited at once
+         *     (`credited_now_tokens`, `applies_from` null); `credits_now_if_saved`
+         *     in `GET /api/v1/admin/teams` says beforehand which will happen.
+         *     Errors: 400 `validation`; 404; 409 `not_a_manager`. Audited as
+         *     `team.monthly_tokens`.
+         *
+         */
+        put: operations["setTeamMonthlyTokens"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1126,14 +1379,15 @@ export interface components {
          *
          * @enum {string}
          */
-        ErrorCode: "unauthenticated" | "no_role" | "forbidden" | "csrf" | "password_change_required" | "not_found" | "validation" | "invalid_selector" | "insufficient_tokens" | "hold_limit" | "setup_held" | "setup_disabled" | "hook_veto" | "has_active_hold" | "last_admin" | "self_demote" | "local_admin_protected" | "conflict" | "stale_report" | "not_configured" | "rate_limited" | "internal";
+        ErrorCode: "unauthenticated" | "no_role" | "forbidden" | "csrf" | "password_change_required" | "not_found" | "validation" | "invalid_selector" | "insufficient_tokens" | "hold_limit" | "setup_held" | "setup_disabled" | "hook_veto" | "has_active_hold" | "last_admin" | "self_demote" | "local_admin_protected" | "conflict" | "stale_report" | "not_configured" | "team_tokens_insufficient" | "exceeds_max" | "nothing_to_take_back" | "setting_changed" | "kind_unavailable" | "has_team_members" | "hierarchy_cycle" | "hierarchy_too_deep" | "not_a_manager" | "no_own_tokens" | "rate_limited" | "internal";
         Error: {
             error: {
                 code: components["schemas"]["ErrorCode"];
                 /** @description Human-readable; safe to show. For `hook_veto` it is the hook's message. */
                 message: string;
-                /** @description For `validation` and `invalid_selector`, the request field at fault, e.g. `reason` or `rules[1].selector`. */
+                /** @description For `validation` and `invalid_selector`, the request field at fault, e.g. `reason` or `rules[1].selector`; also for a `conflict` that names a request entry, e.g. `people[0].expected_manager_id`. */
                 field?: string;
+                details?: components["schemas"]["ErrorDetails"];
             };
         };
         /**
@@ -1151,8 +1405,11 @@ export interface components {
         Labels: {
             [key: string]: string;
         };
-        /** @enum {string} */
-        Role: "developer" | "admin";
+        /**
+         * @description `manager` (v1.7.0) hands out team tokens and sees a team; on its own it does not acquire setups.
+         * @enum {string}
+         */
+        Role: "developer" | "admin" | "manager";
         /** @enum {string} */
         UserStatus: "pending" | "active" | "rejected";
         /** @enum {string} */
@@ -1269,7 +1526,7 @@ export interface components {
              * @description Start of the next period; unused tokens expire here.
              */
             period_ends_at: string;
-            /** @description Null for the local admin (no balance). */
+            /** @description Null for the local admin (no balance) and for a user without own tokens (manager only). */
             balance_tokens: (number & components["schemas"]["Tokens"]) | null;
             allowance_tokens: components["schemas"]["Tokens"];
             /** @description Sum of `grant` entries this period. */
@@ -1301,10 +1558,33 @@ export interface components {
             /** @description Whether this user may acquire a setup now, apart from the setup itself (taken, disabled, hook veto). Computed by the same rule as acquire (UI-1); the UI shows it and decides nothing. */
             can_acquire: boolean;
             /**
-             * @description Why `can_acquire` is false; null when it is true. `local_admin` is the operator account, which cannot hold setups.
+             * @description Why `can_acquire` is false; null when it is true. `local_admin` is the operator account, which cannot hold setups. `no_acquire_role` means the roles do not include acquiring (manager only).
              * @enum {string|null}
              */
-            cannot_acquire_reason: "insufficient_tokens" | "hold_limit" | "local_admin" | null;
+            cannot_acquire_reason: "insufficient_tokens" | "hold_limit" | "local_admin" | "no_acquire_role" | null;
+            /** @description Added in v1.7.0 (a client treats its absence as an older API). False for the local admin and for a user who cannot acquire (manager only): `balance_tokens` is then null and `allowance_tokens` 0. */
+            has_own_tokens?: boolean;
+            /** @description Assigned to the user's own tokens by managers this period (v1.7.0). */
+            assigned_to_you_tokens?: components["schemas"]["Tokens"];
+            /** @description Taken back from the user's own tokens by managers this period, positive (v1.7.0). */
+            taken_back_from_you_tokens?: components["schemas"]["Tokens"];
+            manager?: components["schemas"]["UserRef"];
+            /** @description A manager's team tokens left this period; null for a user without the manager role (v1.7.0). */
+            team_tokens?: {
+                left_tokens: components["schemas"]["Tokens"];
+            } | null;
+            /** @description The newest take-back from the user this period, while it is less than 7 days old; null otherwise (v1.7.0). */
+            latest_takeback?: {
+                actor_name: string | null;
+                actor_relation: components["schemas"]["ActorRelation"];
+                /** @description Positive. */
+                amount_tokens: components["schemas"]["Tokens"];
+                /** Format: date-time */
+                at: string;
+                reason: string | null;
+            } | null;
+            /** @description The take-back setting is `anything_left` and the user has a manager (v1.7.0). */
+            manager_can_take_back_allowance?: boolean;
         };
         /** @description Metering status of a hold. */
         MeteringState: {
@@ -1373,8 +1653,16 @@ export interface components {
             /** @description Released by an admin other than the holder. */
             forced: boolean;
         };
-        /** @enum {string} */
-        LedgerEntryType: "allowance" | "grant" | "debit" | "expiry" | "carryover" | "reset";
+        /**
+         * @description `assignment` and `takeback` (v1.7.0) are tokens a manager assigned to or took back from the user.
+         * @enum {string}
+         */
+        LedgerEntryType: "allowance" | "grant" | "debit" | "expiry" | "carryover" | "reset" | "assignment" | "takeback";
+        /**
+         * @description Where the actor stands above the user now; null when not on the user's chain of managers.
+         * @enum {string|null}
+         */
+        ActorRelation: "direct_manager" | "managers_manager" | "higher" | null;
         /** @description A ledger entry: a stored ledger row, or, in `GET /api/v1/me/ledger` with `rollup=day`, the debit rows of one hold and local day merged. */
         LedgerEntry: {
             /**
@@ -1411,6 +1699,13 @@ export interface components {
             weight_max?: number | null;
             /** @description As `weight_min`, the distinct weight sources of those polls, `policy` first and then `override`, `reported`, `rule`, `default`. Null when `weight_min` is null or any of those samples has no source. */
             weight_sources?: components["schemas"]["HoldWeightSource"][] | null;
+            /** @description On `GET /api/v1/me/ledger`, present on `assignment` and `takeback` entries only (v1.7.0): where the manager who wrote it stands above the user now. */
+            actor_relation?: components["schemas"]["ActorRelation"] | null;
+            /**
+             * @description Only on the admin grant response of a team grant (`team`); the entry is then a team tokens ledger entry.
+             * @enum {string}
+             */
+            kind?: "own" | "team";
         };
         LedgerResponse: {
             period: string;
@@ -1660,7 +1955,7 @@ export interface components {
             roles: components["schemas"]["Role"][];
             /** @description Role cannot be changed; no balance; cannot hold. */
             is_local_admin: boolean;
-            /** @description Null for the local admin, for users with no role (they have no allowance) and for users who never had a role. */
+            /** @description Null for the local admin, for users with no role (they have no allowance), for users who never had a role and for users without own tokens (manager only). */
             balance_tokens: (number & components["schemas"]["Tokens"]) | null;
             overdrawn: boolean;
             /** @description Null for users with no role; 0 for the local admin. */
@@ -1671,6 +1966,10 @@ export interface components {
             first_sign_in_at: string;
             /** Format: date-time */
             last_login_at: string | null;
+            /** @description Developer or admin, and not the local admin (v1.7.0). When false, `balance_tokens` is null and `overdrawn` false. */
+            has_own_tokens?: boolean;
+            manager?: components["schemas"]["UserRef"];
+            team?: components["schemas"]["AdminUserTeam"];
         };
         AdminUserList: {
             users: components["schemas"]["AdminUser"][];
@@ -1755,6 +2054,8 @@ export interface components {
             amount_tokens: components["schemas"]["Tokens"];
             /** @example soak test week */
             reason: string;
+            /** @description Optional (v1.7.0). Absent or `own` grants the user's own tokens, as before; `team` adds to a manager's team tokens (a negative amount at most what is left, else 409 `team_tokens_insufficient`). */
+            kind?: components["schemas"]["TokenKind"];
         };
         ResetRequest: {
             reason: string;
@@ -1826,6 +2127,8 @@ export interface components {
              */
             enforcement: boolean;
             reported_weights?: components["schemas"]["ReportedWeightsSetting"];
+            /** @description What a manager can take back (v1.7.0). Always returned by `GET`; default `assigned_only`. Optional on `PUT`: a body without it leaves the stored value unchanged. */
+            manager_take_back?: components["schemas"]["TakeBackMode"];
         };
         /** @description Whether a service account may report a weight per setup, and the limits such a weight must lie within. Always returned by `GET`. Optional on `PUT`: a body without it leaves the stored value unchanged; when present, all four fields are required. Changes apply from the next poll and the next read. */
         ReportedWeightsSetting: {
@@ -2259,6 +2562,378 @@ export interface components {
         ServiceReleaseRequest: {
             reason: string;
         };
+        /** @description Figures some error codes come with (manager roles); absent for every
+         *     other error. `team_tokens_insufficient`: `team_tokens_left`.
+         *     `exceeds_max`: `max_tokens`, `mode`. `nothing_to_take_back`:
+         *     `reason_code`, `mode`. `setting_changed`: `max_tokens`, `mode`,
+         *     `reason_code`. `has_team_members`: `direct_report_count`.
+         *     `hierarchy_cycle`: `user_id`, `manager_id`. `hierarchy_too_deep`:
+         *     `max_depth`. `conflict` on a team change: `current_manager_id`.
+         *      */
+        ErrorDetails: {
+            team_tokens_left?: components["schemas"]["Tokens"];
+            max_tokens?: components["schemas"]["Tokens"];
+            mode?: components["schemas"]["TakeBackMode"];
+            reason_code?: components["schemas"]["TakeBackReasonCode"];
+            direct_report_count?: number;
+            /** Format: int64 */
+            user_id?: number;
+            /** Format: int64 */
+            manager_id?: number;
+            /** @example 63 */
+            max_depth?: number;
+            /**
+             * Format: int64
+             * @description Null when the person now has no manager.
+             */
+            current_manager_id?: number | null;
+        };
+        /**
+         * @description What a manager can take back (B1-B3). `assigned_only`: the unspent part of what they assigned this month (a person's own allowance counts as spent first). `anything_left`: also what is left of a person's own tokens, allowance included. For team tokens both values mean the unassigned part of what the manager assigned.
+         * @enum {string}
+         */
+        TakeBackMode: "assigned_only" | "anything_left";
+        /**
+         * @description Why the take-back maximum is 0; null when it is above 0 (or the kind does not apply).
+         * @enum {string|null}
+         */
+        TakeBackReasonCode: "no_balance" | "never_assigned" | "already_taken_back" | "assigned_spent" | "team_tokens_not_from_you" | null;
+        UserRef: {
+            /** Format: int64 */
+            id: number;
+            display_name: string;
+        } | null;
+        /**
+         * @description `own`: a person's own tokens (developer or admin). `team`: a manager's team tokens.
+         * @enum {string}
+         */
+        TokenKind: "own" | "team";
+        /** @description A manager's team tokens this period. The parts add up to `left_tokens`: monthly + granted + assigned to owner − taken back from owner − assigned by owner + taken back by owner − expired. */
+        TeamTokens: {
+            left_tokens: components["schemas"]["Tokens"];
+            /** @description An admin has set a monthly amount (even 0). False: never set, or removed with the role. */
+            monthly_set: boolean;
+            /** @description What each month starts with (the stored amount; 0 when not set). */
+            monthly_next_tokens: components["schemas"]["Tokens"];
+            /**
+             * Format: date-time
+             * @description The next month start, when unassigned team tokens expire and refill.
+             */
+            refill_at: string;
+            parts: {
+                monthly_tokens: components["schemas"]["Tokens"];
+                /** @description Admin additions and corrections this month (signed). */
+                granted_tokens: components["schemas"]["Tokens"];
+                /** @description Assigned into these team tokens by managers above. */
+                assigned_to_owner_tokens: components["schemas"]["Tokens"];
+                /** @description Taken back out of these team tokens by managers above (positive). */
+                taken_back_from_owner_tokens: components["schemas"]["Tokens"];
+                /** @description Assigned on by the owner (positive). */
+                assigned_by_owner_tokens: components["schemas"]["Tokens"];
+                /** @description Taken back by the owner from their team. */
+                taken_back_by_owner_tokens: components["schemas"]["Tokens"];
+                /** @description Expired this month (positive); non-zero only after the manager role was removed and given back this month. */
+                expired_tokens: components["schemas"]["Tokens"];
+            };
+        };
+        TakeBack: {
+            /** @description The most the caller can take back now; null when the person has no tokens of this kind. */
+            max_tokens: number | null;
+            reason_code: components["schemas"]["TakeBackReasonCode"];
+        };
+        TeamMember: {
+            /** Format: int64 */
+            id: number;
+            display_name: string;
+            email: string;
+            /**
+             * Format: int64
+             * @description Their direct manager (the caller or someone in the caller's team).
+             */
+            manager_id: number;
+            /** @description 1 for a direct report of the caller. */
+            depth: number;
+            roles: components["schemas"]["Role"][];
+            /** @description Developer or admin. */
+            has_own_tokens: boolean;
+            is_manager: boolean;
+            /** @description Lost every role and stays in the team until an admin removes them (H5). */
+            has_no_role: boolean;
+            /** @description Own tokens left this month; null when `has_own_tokens` is false. */
+            tokens_left: number | null;
+            overdrawn: boolean;
+            burn_per_hour_tokens: components["schemas"]["Tokens"];
+            burning: components["schemas"]["Burning"][];
+            /** @enum {string} */
+            projection: "date" | "not_this_month" | "not_burning";
+            /** Format: date-time */
+            projected_runout_at: string | null;
+            days: {
+                /** @description Tokens debited per day, aligned with the response's `dates`. */
+                debited_tokens: components["schemas"]["Tokens"][];
+                average_tokens: components["schemas"]["Tokens"];
+                /** @description The day with the most debited; null when nothing was debited. */
+                highest: {
+                    /** Format: date */
+                    date: string;
+                    tokens: components["schemas"]["Tokens"];
+                } | null;
+                total_tokens: components["schemas"]["Tokens"];
+            };
+            /** @description For a member with the manager role; null otherwise. */
+            team: {
+                left_tokens: components["schemas"]["Tokens"];
+                monthly_set: boolean;
+                /** @description This month's monthly credit. */
+                monthly_tokens: components["schemas"]["Tokens"];
+                monthly_next_tokens: components["schemas"]["Tokens"];
+                direct_report_count: number;
+                member_count: number;
+                /** @description What the caller assigned into their team tokens this month, net of take-backs. */
+                you_assigned_net_tokens: components["schemas"]["Tokens"];
+            } | null;
+            /** @description What everyone below this member burns now, at every level (the member not counted); the per-row form of `cards.burn_per_hour_tokens`. Null when nobody is placed under the member. */
+            team_burn: {
+                burn_per_hour_tokens: components["schemas"]["Tokens"];
+                /** @description How many people below the member burn now. */
+                people_burning: number;
+                /** @description The member's own `burn_per_hour_tokens` plus the team's; the figure to sort a manager row by. */
+                total_burn_per_hour_tokens: components["schemas"]["Tokens"];
+            } | null;
+            this_month: {
+                allowance_tokens: components["schemas"]["Tokens"];
+                granted_tokens: components["schemas"]["Tokens"];
+                /** @description Own tokens assigned to them this month, per manager, most first. */
+                assigned_to_them: components["schemas"]["ActorTokens"][];
+                /** @description Own tokens taken back from them this month, per manager, most first. */
+                taken_back_from_them: components["schemas"]["ActorTokens"][];
+                /** @description What the caller assigned to them this month, both kinds. */
+                you_assigned_tokens: components["schemas"]["Tokens"];
+                /** @description What the caller took back from them this month, both kinds. */
+                you_took_back_tokens: components["schemas"]["Tokens"];
+            };
+            take_back: {
+                own: components["schemas"]["TakeBack"];
+                team: components["schemas"]["TakeBack"];
+            };
+        };
+        /** @description A manager who assigned or took back tokens. One outside the viewer's view (not the viewer, not in their tree, not above them) has no `actor_id` and the name "Another manager"; several such managers are merged into one entry. */
+        ActorTokens: {
+            /**
+             * Format: int64
+             * @description Absent for a manager the viewer may not see.
+             */
+            actor_id?: number;
+            display_name: string;
+            tokens: components["schemas"]["Tokens"];
+        };
+        TeamResponse: {
+            /** @example 2026-12 */
+            period: string;
+            /** Format: date-time */
+            period_ends_at: string;
+            /** @description The days of the period up to today (configured timezone). */
+            dates: string[];
+            take_back_mode: components["schemas"]["TakeBackMode"];
+            viewer: {
+                manager: components["schemas"]["UserRef"];
+                has_own_tokens: boolean;
+            };
+            team_tokens: components["schemas"]["TeamTokens"];
+            cards: {
+                burn_per_hour_tokens: components["schemas"]["Tokens"];
+                people_holding: number;
+                setups_held: number;
+                member_count: number;
+                direct_report_count: number;
+                /** @description The caller's direct reports who are managers, with the size of their teams. */
+                sub_teams: {
+                    /** Format: int64 */
+                    id: number;
+                    display_name: string;
+                    member_count: number;
+                }[];
+            };
+            members: components["schemas"]["TeamMember"][];
+        };
+        /** @description The other person of a transfer. When the viewer may not see them (not the viewer, not in their tree, not above them) `id` is absent and `display_name` is "Another manager". Admin routes always name them. */
+        TeamLedgerCounterpart: {
+            /** Format: int64 */
+            id?: number;
+            display_name: string;
+        } | null;
+        /** @description One entry of a manager's team tokens ledger, from the owner's side. `direction` and `expiry_cause` say what happened, so a client never reads meaning from the sign of `amount_tokens`. `counterpart` is, for assignment and takeback, the transfer's other person (null otherwise). */
+        TeamLedgerEntry: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            created_at: string;
+            period: string;
+            /** @enum {string} */
+            type: "monthly" | "grant" | "assignment" | "takeback" | "expiry";
+            /**
+             * @description `in`: the owner's team tokens rose; `out`: they fell. assignment out = "You assigned", assignment in = "Assigned to you", takeback in = "You took back", takeback out = "Taken back from you".
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /**
+             * @description For `expiry`, why the tokens expired; null for every other type.
+             * @enum {string|null}
+             */
+            expiry_cause: "month_end" | "role_removed" | null;
+            /** @description Signed. */
+            amount_tokens: components["schemas"]["Tokens"];
+            balance_after_tokens: components["schemas"]["Tokens"];
+            counterpart: components["schemas"]["TeamLedgerCounterpart"];
+            /**
+             * @description For assignment and takeback, which tokens the transfer moved; null otherwise.
+             * @enum {string|null}
+             */
+            kind: "own" | "team" | null;
+            /** @description Who wrote it (the manager of a transfer, the admin of a grant, a first amount or a role removal); null for a month-start refill, a month-end expiry and a merged entry. */
+            actor_name: string | null;
+            reason: string | null;
+            /** @description A `monthly` entry credited at once when an admin first set the amount. */
+            first_amount: boolean;
+            entry_count: number;
+        };
+        TeamLedgerResponse: {
+            period: string;
+            available_periods: string[];
+            entries: components["schemas"]["TeamLedgerEntry"][];
+            next_cursor: string | null;
+        };
+        AssignRequest: {
+            /** Format: int64 */
+            user_id: number;
+            kind: components["schemas"]["TokenKind"];
+            /** @description Above zero; at most the caller's team tokens left. */
+            amount_tokens: number;
+            /** @description Optional. */
+            reason?: string;
+        };
+        TakebackRequest: {
+            /** Format: int64 */
+            user_id: number;
+            kind: components["schemas"]["TokenKind"];
+            amount_tokens: number;
+            reason: string;
+            seen_mode?: components["schemas"]["TakeBackMode"];
+        };
+        Transfer: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            direction: "assignment" | "takeback";
+            kind: components["schemas"]["TokenKind"];
+            /** Format: int64 */
+            user_id: number;
+            amount_tokens: components["schemas"]["Tokens"];
+            reason: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        TransferResult: {
+            transfer: components["schemas"]["Transfer"];
+        };
+        AdminTeam: {
+            team_tokens: components["schemas"]["TeamTokens"];
+            monthly_set: boolean;
+            /** @description This month's monthly credit. */
+            monthly_tokens: components["schemas"]["Tokens"];
+            monthly_next_tokens: components["schemas"]["Tokens"];
+            /** @description Saving an amount above 0 now would also credit it at once. */
+            credits_now_if_saved: boolean;
+            direct_report_count: number;
+            member_count: number;
+        } | null;
+        /** @description A manager's team figures; null for a user without the manager role. */
+        AdminUserTeam: {
+            left_tokens: components["schemas"]["Tokens"];
+            monthly_set: boolean;
+            monthly_tokens: components["schemas"]["Tokens"];
+            monthly_next_tokens: components["schemas"]["Tokens"];
+            credits_now_if_saved: boolean;
+            direct_report_count: number;
+            member_count: number;
+        } | null;
+        AdminTeamsResponse: {
+            period: string;
+            /** Format: date-time */
+            period_ends_at: string;
+            cards: {
+                managers: number;
+                managers_with_members: number;
+                monthly_this_month_tokens: components["schemas"]["Tokens"];
+                monthly_next_month_tokens: components["schemas"]["Tokens"];
+                not_in_team: number;
+            };
+            people: {
+                /** Format: int64 */
+                id: number;
+                display_name: string;
+                email: string;
+                roles: components["schemas"]["Role"][];
+                /** Format: int64 */
+                manager_id: number | null;
+                has_no_role: boolean;
+                tokens_left: number | null;
+                overdrawn: boolean;
+                team: components["schemas"]["AdminTeam"];
+            }[];
+            not_in_team: {
+                /** Format: int64 */
+                id: number;
+                display_name: string;
+                email: string;
+                roles: components["schemas"]["Role"][];
+            }[];
+        };
+        SetManagerRequest: {
+            /**
+             * Format: int64
+             * @description The new manager; null removes the user from their team.
+             */
+            manager_id: number | null;
+            /**
+             * Format: int64
+             * @description The manager the dialog showed; null for none.
+             */
+            expected_manager_id: number | null;
+        };
+        AddTeamMembersRequest: {
+            people: {
+                /** Format: int64 */
+                user_id: number;
+                /**
+                 * Format: int64
+                 * @description The manager the dialog showed for this person; null for none.
+                 */
+                expected_manager_id: number | null;
+            }[];
+        };
+        AddTeamMembersResult: {
+            /** @description People who had no manager. */
+            added: number;
+            /** @description People who came from another team. */
+            moved: number;
+        };
+        MonthlyTokensRequest: {
+            amount_tokens: number;
+        };
+        MonthlyTokensResult: {
+            /** @description Credited at once (a first amount); 0 otherwise. */
+            credited_now_tokens: components["schemas"]["Tokens"];
+            /**
+             * Format: date-time
+             * @description The month start from which the amount applies; null when it was credited at once.
+             */
+            applies_from: string | null;
+            monthly_set: boolean;
+            /** @description This month's monthly credit after the change. */
+            monthly_tokens: components["schemas"]["Tokens"];
+            monthly_next_tokens: components["schemas"]["Tokens"];
+        };
     };
     responses: {
         /** @description 400 `validation` (optional `field`) or `invalid_selector`. */
@@ -2351,6 +3026,12 @@ export interface components {
         Id: number;
         /** @description Period as `YYYY-MM`; defaults to the current period. */
         PeriodQuery: string;
+        /** @description `day` merges entries into one per local day (see the operation). Absent: one entry per stored row. */
+        RollupQuery: "day";
+        /** @description Page size. Absent, every entry of the view is returned and `next_cursor` is null. */
+        LimitQuery: number;
+        /** @description The `next_cursor` of the previous page, for the same `period` and `rollup`. Opaque. Requires `limit`. */
+        CursorQuery: string;
     };
     requestBodies: never;
     headers: never;
@@ -2973,6 +3654,128 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    getTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The team. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamResponse"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listTeamLedger: {
+        parameters: {
+            query?: {
+                /** @description Period as `YYYY-MM`; defaults to the current period. */
+                period?: components["parameters"]["PeriodQuery"];
+                /** @description `day` merges entries into one per local day (see the operation). Absent: one entry per stored row. */
+                rollup?: components["parameters"]["RollupQuery"];
+                /** @description Page size. Absent, every entry of the view is returned and `next_cursor` is null. */
+                limit?: components["parameters"]["LimitQuery"];
+                /** @description The `next_cursor` of the previous page, for the same `period` and `rollup`. Opaque. Requires `limit`. */
+                cursor?: components["parameters"]["CursorQuery"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Team tokens ledger. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamLedgerResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createTeamAssignment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` from `GET /api/v1/session`. A missing or wrong token is 403 `csrf`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignRequest"];
+            };
+        };
+        responses: {
+            /** @description The transfer. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createTeamTakeback: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` from `GET /api/v1/session`. A missing or wrong token is 403 `csrf`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TakebackRequest"];
+            };
+        };
+        responses: {
+            /** @description The transfer. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     listAdminUsers: {
         parameters: {
             query?: {
@@ -3124,6 +3927,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BalanceChangeResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    setUserManager: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` from `GET /api/v1/session`. A missing or wrong token is 403 `csrf`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetManagerRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated user. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listAdminTeams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Teams. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTeamsResponse"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listAdminTeamLedger: {
+        parameters: {
+            query?: {
+                /** @description Period as `YYYY-MM`; defaults to the current period. */
+                period?: components["parameters"]["PeriodQuery"];
+                /** @description `day` merges entries into one per local day (see the operation). Absent: one entry per stored row. */
+                rollup?: components["parameters"]["RollupQuery"];
+                /** @description Page size. Absent, every entry of the view is returned and `next_cursor` is null. */
+                limit?: components["parameters"]["LimitQuery"];
+                /** @description The `next_cursor` of the previous page, for the same `period` and `rollup`. Opaque. Requires `limit`. */
+                cursor?: components["parameters"]["CursorQuery"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Team tokens ledger. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamLedgerResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    addTeamMembers: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` from `GET /api/v1/session`. A missing or wrong token is 403 `csrf`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddTeamMembersRequest"];
+            };
+        };
+        responses: {
+            /** @description How many people were added and moved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddTeamMembersResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    setTeamMonthlyTokens: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` from `GET /api/v1/session`. A missing or wrong token is 403 `csrf`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonthlyTokensRequest"];
+            };
+        };
+        responses: {
+            /** @description What was saved and credited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthlyTokensResult"];
                 };
             };
             400: components["responses"]["BadRequest"];

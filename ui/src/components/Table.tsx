@@ -12,6 +12,8 @@ export interface Column<T> {
   nowrap?: boolean;
   /** A CSS width for the column ("176px"). Columns without one share what is left; content that is wider still widens the column. */
   width?: string;
+  /** Makes the header a button that sorts by this column. `direction` is the current state of this column only. */
+  sort?: { direction: "ascending" | "descending" | "none"; onSort: () => void };
 }
 
 export interface TableProps<T> {
@@ -24,6 +26,8 @@ export interface TableProps<T> {
   emptyMessage?: ReactNode;
   /** Screen-reader name for blank-header columns. */
   actionLabel?: string;
+  /** Pin the header row to the top of the viewport while the page scrolls (wide screens only; see Table.module.css). */
+  stickyHeader?: boolean;
 }
 
 /** Data table inside a horizontal scroller; shows an empty state when `rows` is empty. */
@@ -34,15 +38,33 @@ export function Table<T>({
   rowKey,
   emptyMessage = "Nothing to show.",
   actionLabel = "Actions",
+  stickyHeader = false,
 }: TableProps<T>) {
   return (
-    <div className={styles.scroller}>
+    <div className={stickyHeader ? `${styles.scroller} ${styles.stickyHead}` : styles.scroller} data-sticky-header={stickyHeader ? "true" : undefined}>
       <table className={styles.table} aria-label={label}>
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c.key} scope="col" className={c.align === "right" ? styles.right : undefined} style={c.width ? { width: c.width } : undefined}>
-                {c.header === "" ? <span className="sr-only">{actionLabel}</span> : c.header}
+              <th
+                key={c.key}
+                scope="col"
+                className={c.align === "right" ? styles.right : undefined}
+                style={c.width ? { width: c.width } : undefined}
+                aria-sort={c.sort?.direction}
+              >
+                {c.sort ? (
+                  <button type="button" className={styles.sortButton} onClick={c.sort.onSort}>
+                    {c.header}
+                    <span className={styles.sortMark} aria-hidden="true">
+                      {c.sort.direction === "ascending" ? "▲" : c.sort.direction === "descending" ? "▼" : ""}
+                    </span>
+                  </button>
+                ) : c.header === "" ? (
+                  <span className="sr-only">{actionLabel}</span>
+                ) : (
+                  c.header
+                )}
               </th>
             ))}
           </tr>

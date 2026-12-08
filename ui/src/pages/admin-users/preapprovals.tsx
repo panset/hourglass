@@ -8,7 +8,7 @@ import shared from "../admin-shared/admin.module.css";
 import { addPreapprovals, deletePreapproval, listPreapprovals, type Preapproval, type Role } from "./api";
 import styles from "./preapprovals.module.css";
 
-const LABEL: Record<Role, string> = { developer: "Developer", admin: "Admin" };
+const LABEL: Record<Role, string> = { developer: "Developer", admin: "Admin", manager: "Manager" };
 
 /** Splits pasted text on commas, whitespace and new lines; empty pieces are dropped. */
 export function splitEmails(text: string): string[] {
@@ -17,17 +17,26 @@ export function splitEmails(text: string): string[] {
 
 const rowKey = (p: Preapproval) => (p.id === null ? `config:${p.email}` : `database:${p.id}`);
 
-export function Preapprovals() {
+type RoleChoice = "developer" | "admin" | "manager" | "manager+developer";
+const CHOICES: Record<RoleChoice, Role[]> = {
+  developer: ["developer"],
+  admin: ["admin"],
+  manager: ["manager"],
+  "manager+developer": ["manager", "developer"],
+};
+
+/** `managers`: the API knows manager roles (v1.7.0); an older API is not offered them. */
+export function Preapprovals({ managers = false }: { managers?: boolean }) {
   const list = useApi(listPreapprovals);
   const [text, setText] = useState("");
-  const [role, setRole] = useState<Role>("developer");
+  const [role, setRole] = useState<RoleChoice>("developer");
   const [removing, setRemoving] = useState<Preapproval>();
   const add = useAction();
   const remove = useAction();
 
   const emails = splitEmails(text);
   const submit = async () => {
-    if (await add.run(() => addPreapprovals(emails, [role]))) {
+    if (await add.run(() => addPreapprovals(emails, CHOICES[role]))) {
       setText("");
       list.reload();
     }
@@ -120,9 +129,11 @@ export function Preapprovals() {
           <div className={styles.roleField}>
             <Field label="Role">
               {(p) => (
-                <Select {...p} value={role} onChange={(e) => setRole(e.target.value as Role)}>
+                <Select {...p} value={role} onChange={(e) => setRole(e.target.value as RoleChoice)}>
                   <option value="developer">Developer</option>
                   <option value="admin">Admin</option>
+                  {managers ? <option value="manager">Manager</option> : null}
+                  {managers ? <option value="manager+developer">Manager and developer</option> : null}
                 </Select>
               )}
             </Field>

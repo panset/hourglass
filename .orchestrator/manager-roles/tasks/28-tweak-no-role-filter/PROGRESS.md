@@ -1,0 +1,1 @@
+2026-12-08 Removed role matching (matchesTeamPerson, roleText), placeholder and no-match text back to "Name or email"; replaced two role tests with one negative test; updated UX.md, docs/ui-notes.md, MyTeam wireframe. Typecheck and tests pass. Done.

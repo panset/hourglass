@@ -1,0 +1,11 @@
+# 10 (S2) PROGRESS
+
+- 2026-12-07 Read BRIEF, INTENT, RULES, BACKEND rev3, S1 RESULT, 07b RESULT. Next: read internal/api, auth middleware, S1 store/ledger APIs.
+- 2026-12-07 apierr: 10 new codes + optional details (WriteDetails). auth: RequireManager/ManagerRoute + TestMGR10 (passes). Next: store helpers, routes, handlers.
+- 2026-12-07 Built routes, guard, classifyTeam, handlers_team.go, /me + /me/ledger fields, AdminUser team fields, roles guards (H4/hold/T6), grant kind, settings key, openapi.yaml (paths+schemas). Next: run api tests, fix fallout, write tests.
+- 2026-12-07 Updated existing shape tests for additive fields (admin_users, admin_system, user_test LED2, WGT17, WGT20 allow-lists, router count 59, PRE5/app preapproved/contract 'manager'->'auditor'). Next: permissions matrix with manager actors.
+- 2026-12-07 permissions_test: Manager_only and Manager_and_developer actors, manager cell, AccessManager gate, probes for 9 ops, TestMGR1_ManagerIsAssignable replaces TestPermissions_ManagerIsNotAssignable; CSRF contract test uses a manager for manager routes. Permission tests pass.
+- 2026-12-07 contract test: contractTeams() calls all 9 new routes with data and provokes every new error code (passes). perf_scale_test: a manager over every developer, so /team and /team/ledger statement counts are compared between the two sizes (passes). Next: internal/api/manager_roles_test.go (MGR tests).
+- 2026-12-07 manager_roles_test.go: 15 TestMGR* tests (tree view, outsider 404, developer isolation, manager-only acquire, H4, hold guard, T6, stale preconditions, request order + own id, depth cap, error details, ledgers + notice, setting, grant kind, monthly tokens, statement count 3 vs 60 + inline rollover, H5) all pass. BUILD srcs updated. Next: UI LABEL + gen:api + typecheck/tests, then whole repo.
+- 2026-12-07 UI: LABEL lines gain manager; npm run gen:api regenerated schema.gen.ts (re-run gives no diff); pnpm install --frozen-lockfile (via npx pnpm@9, pnpm not on PATH) ok; typecheck ok; vitest 384 passed. Whole repo: go build/vet ok, go test ./... exit 0 (36 ok). Deliberate breaks (precondition removed, per-member query in /team) turned TestMGR2_StaleDialogPreconditions, TestMGR9_* and TestNFR_* red; restored. Next: RESULT.md.
+- 2026-12-07 RESULT.md written. Task done.

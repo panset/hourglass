@@ -61,10 +61,32 @@ Outside the UI: the reporter and receiver (the customer's service), the test clo
 
 To bring the same stack up by hand and keep it running, see `e2e/integration-stack.sh`.
 
+## The manager-roles scenarios
+
+`e2e/browser/tests/managers.spec.ts` (steps M0 to M7 and M2b) covers manager roles through the UI. `bundled` and `split` run it after the acceptance path, on a fresh stack (the stack is taken down with its volume and started again), so its four SSO users start without accounts and the clock is real. Cast: the local admin; carol (manager only, senior); bob (manager and developer, in carol's team); dave (developer, in bob's team); alice (developer, no manager). Steps: M0 set-up and approvals; M1 the admin builds the two-level team and sets monthly team tokens (credited at once); M2 bob assigns to dave (dave's ledger and balance, bob's team tokens); M3 carol assigns directly to dave and into bob's team tokens; M4 take-back under the default setting (maximum, reason required, notice and ledger line); M4b the admin widens the setting, a sub-manager's monthly team tokens stay out of reach; M5 manager-only has no Acquire (page and API); M6 a manager cannot see or touch alice; M7 alice's pages as before; M2b dave holds a setup and bob's My team shows burning now, projected run-out and the per-day strip (waits for collector polls, about 6 minutes). Run only this file with `E2E_SPECS=managers e2e/run.sh bundled` (about 7 to 10 minutes), or only the acceptance path with `E2E_SPECS=acceptance`. Its artifacts are in `e2e/out/<mode>/managers/`.
+
+## Other host ports
+
+The stack publishes 8080 (app), 8081 (Keycloak), 8990 (simulator control) and 8091 (clock control), and the integration scenario's receiver listens on 9100. To run beside something that holds any of them, set these before `e2e/run.sh`:
+
+| Variable | Default | What moves |
+| --- | --- | --- |
+| `E2E_HTTP_PORT` | 8080 | the app (bundled) or the UI container (split); the OIDC redirect URL follows |
+| `E2E_KEYCLOAK_PORT` | 8081 | Keycloak, on the host and inside the container; the issuer `http://keycloak.localhost:<port>/realms/hourglass` follows for the browser and for Hourglass |
+| `E2E_SIM_PORT` | 8990 | the simulator control API |
+| `E2E_CLOCK_PORT` | 8091 | the clock control |
+| `E2E_RECEIVER_PORT` | 9100 | the integration webhook receiver (the config copy's webhook URL follows) |
+
+With none set nothing changes: the compose command is exactly the one above (`E2E_CONFIG_ONLY=1 e2e/run.sh bundled` prints the resolved config without starting anything). With one set, `run.sh` adds `e2e/compose.ports.<mode>.yaml` (replaces the published ports and the URLs, with `!override`, so Docker Compose 2.24 or later) and mounts a copy of the realm file written to `e2e/out/<mode>/` with the redirect URI rewritten; nothing under `deploy/` is edited. The specs read the same variables. Example while 8080 and 8081 are taken:
+
+    E2E_HTTP_PORT=28080 E2E_KEYCLOAK_PORT=28081 E2E_SIM_PORT=28990 E2E_CLOCK_PORT=28091 E2E_RECEIVER_PORT=29100 e2e/run.sh both
+
+The compose project names are fixed (`hourglass-bundled`, `hourglass-split`), so two e2e runs cannot overlap even on different ports.
+
 ## Prerequisites
 
 - Docker with Compose v2, Bazel 7.4.1 (the images are built and loaded through it), node and npm.
-- Free ports 8080 (app), 8081 (Keycloak), 8990 (simulator control) and 8091 (clock control), and 9100 for the integration scenario's webhook receiver. Stop any other local stack first.
+- Free ports 8080 (app), 8081 (Keycloak), 8990 (simulator control) and 8091 (clock control), and 9100 for the integration scenario's webhook receiver, or other ports through the `E2E_*_PORT` variables (see "Other host ports"). Stop any other local stack that uses them first.
 - A browser: `run.sh` installs the npm packages itself when `e2e/browser/node_modules` is missing (`npm ci`), uses Playwright's Chromium if it launches, otherwise system Google Chrome (the `chrome` channel), and downloads Chromium only when neither works.
 
 ## How to run

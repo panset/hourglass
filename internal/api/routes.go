@@ -14,6 +14,7 @@ const (
 	AccessSession    Access = "session"     // any signed-in user, even one with no role
 	AccessRole       Access = "role"        // at least one role (AUTH-4)
 	AccessAdmin      Access = "admin"       // the admin role
+	AccessManager    Access = "manager"     // the manager role (MGR-1); admin alone does not pass
 	AccessLocalAdmin Access = "local-admin" // the permanent local admin account
 	AccessService    Access = "service"     // a service token with the route's Scope, only under /api/v1/integration/ (SVC-1)
 )
@@ -64,11 +65,22 @@ var routes = []Route{
 	{"GET", "/api/v1/setups", AccessRole, "listSetups", ""},
 	{"POST", "/api/v1/setups/{id}/acquire", AccessRole, "acquireSetup", ""},
 	{"POST", "/api/v1/holds/{id}/release", AccessRole, "releaseHold", ""},
+	// Manager roles (docs/design/manager-roles.md): a manager's own team.
+	{"GET", "/api/v1/team", AccessManager, "getTeam", ""},
+	{"GET", "/api/v1/team/ledger", AccessManager, "listTeamLedger", ""},
+	{"POST", "/api/v1/team/assignments", AccessManager, "createTeamAssignment", ""},
+	{"POST", "/api/v1/team/takebacks", AccessManager, "createTeamTakeback", ""},
 	{"GET", "/api/v1/admin/users", AccessAdmin, "listAdminUsers", ""},
 	{"PUT", "/api/v1/admin/users/{id}/roles", AccessAdmin, "setUserRoles", ""},
 	{"POST", "/api/v1/admin/users/{id}/reject", AccessAdmin, "rejectUser", ""},
 	{"POST", "/api/v1/admin/users/{id}/grants", AccessAdmin, "grantTokens", ""},
 	{"POST", "/api/v1/admin/users/{id}/reset", AccessAdmin, "resetBalance", ""},
+	// Teams, admin side (docs/design/manager-roles.md, MGR-2, MGR-4).
+	{"PUT", "/api/v1/admin/users/{id}/manager", AccessAdmin, "setUserManager", ""},
+	{"GET", "/api/v1/admin/teams", AccessAdmin, "listAdminTeams", ""},
+	{"GET", "/api/v1/admin/teams/{id}/ledger", AccessAdmin, "listAdminTeamLedger", ""},
+	{"POST", "/api/v1/admin/teams/{id}/members", AccessAdmin, "addTeamMembers", ""},
+	{"PUT", "/api/v1/admin/teams/{id}/monthly-tokens", AccessAdmin, "setTeamMonthlyTokens", ""},
 	// Pre-approved SSO users (docs/design/ledger-labels-onboarding.md, D3).
 	{"GET", "/api/v1/admin/preapprovals", AccessAdmin, "listPreapprovals", ""},
 	{"POST", "/api/v1/admin/preapprovals", AccessAdmin, "addPreapprovals", ""},

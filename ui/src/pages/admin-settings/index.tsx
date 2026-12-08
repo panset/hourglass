@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Alert, Button, Field, Input, Table, Time, zoneLabel } from "../../components";
 import { useApi } from "../../hooks/useApi";
+import { formatTokens } from "../../lib/format";
 import shared from "../admin-shared/admin.module.css";
 import { errorText, useAction } from "../admin-shared/useAction";
 import { getCollector, getRules, getSettings, putRules, putSettings, type Collector as CollectorData } from "./api";
@@ -344,6 +345,43 @@ export default function Page() {
         </div>
 
         <div className={shared.main}>
+          {form.takeBack !== undefined ? (
+            <section className={shared.card} aria-labelledby="mgr-h">
+              <h2 id="mgr-h">Managers</h2>
+              <fieldset className={shared.fieldset}>
+                <legend className={shared.legend}>Managers can take back</legend>
+                <label className={shared.check}>
+                  <input
+                    type="radio"
+                    name="manager-take-back"
+                    checked={form.takeBack === "assigned_only"}
+                    onChange={() => editForm({ takeBack: "assigned_only" })}
+                  />
+                  Only what they assigned, if still unspent
+                </label>
+                <p className={shared.note}>
+                  A manager who assigned 50 tokens can take back up to 50 the person has not spent. The monthly allowance of{" "}
+                  {formatTokens(serverSettings.default_allowance)} counts as spent first, so it is never taken.
+                </p>
+                <label className={shared.check}>
+                  <input
+                    type="radio"
+                    name="manager-take-back"
+                    checked={form.takeBack === "anything_left"}
+                    onChange={() => editForm({ takeBack: "anything_left" })}
+                  />
+                  Anything their team has left this month
+                </label>
+                <p className={shared.note}>
+                  A manager can take back any unspent tokens from people in their team, including the monthly allowance of{" "}
+                  {formatTokens(serverSettings.default_allowance)}.
+                </p>
+                <p className={shared.note}>Either way, a manager takes back from another manager's team tokens only what they assigned into them.</p>
+                <p className={shared.note}>Applies to the next take-back.</p>
+              </fieldset>
+            </section>
+          ) : null}
+
           <ReportedWeights
             form={form}
             edit={editForm}

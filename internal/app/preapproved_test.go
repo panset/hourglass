@@ -113,7 +113,7 @@ func TestPRE6_InvalidFileIsAnErrorNamingTheEntry(t *testing.T) {
 		{"JSON key in another case", "u.json", `{"users":[{"EMAIL":"p@example.test"}]}`, []string{"u.json", `unknown field "EMAIL"`}},
 		{"JSON top key in another case", "u.json", `{"Users":[{"email":"p@example.test"}]}`, []string{"u.json", `unknown field "Users"`}},
 		{"YAML key in another case", "u.yaml", "users:\n  - Email: p@example.test\n", []string{"u.yaml", `unknown field "Email"`}},
-		{"unknown role", "u.yaml", "users:\n  - email: a@example.test\n    roles: [manager]\n", []string{"users[0]", `"manager"`}},
+		{"unknown role", "u.yaml", "users:\n  - email: a@example.test\n    roles: [auditor]\n", []string{"users[0]", `"auditor"`}},
 		{"empty roles", "u.yaml", "users:\n  - email: a@example.test\n    roles: []\n", []string{"users[0]", "must not be empty"}},
 		{"duplicate role", "u.yaml", "users:\n  - email: a@example.test\n    roles: [admin, admin]\n", []string{"users[0]", "duplicate"}},
 		{"repeated email", "u.yaml", "users:\n  - email: a@example.test\n  - email: b@example.test\n  - email: ' A@EXAMPLE.test'\n",

@@ -226,8 +226,11 @@ func TestContract_CSRFDeclarationMatchesBehavior(t *testing.T) {
 				}
 			}
 			a := adm
-			if r.Access == AccessLocalAdmin {
+			switch r.Access {
+			case AccessLocalAdmin:
 				a = local
+			case AccessManager:
+				a = f.actor(actManager)
 			}
 			p := f.probe(r.OperationID, a, modeDefault)
 			if a.localAdmin {
@@ -635,7 +638,7 @@ func TestUI2_ContractResponsesMatchSchemas(t *testing.T) {
 		w.status(c.call(w.backend, false, r.Method, path, nil, false, body), 401)
 	}
 	for _, r := range Routes() {
-		if r.Access != AccessAdmin && r.Access != AccessRole {
+		if r.Access != AccessAdmin && r.Access != AccessRole && r.Access != AccessManager {
 			continue
 		}
 		path := strings.ReplaceAll(r.Pattern, "{id}", fmt.Sprint(w.holdA))
@@ -649,7 +652,7 @@ func TestUI2_ContractResponsesMatchSchemas(t *testing.T) {
 		as     *sess
 		body   string
 	}{
-		{400, "PUT", "/api/v1/admin/users/" + fmt.Sprint(pending.user.ID) + "/roles", &w.adm, `{"roles":["manager"]}`},
+		{400, "PUT", "/api/v1/admin/users/" + fmt.Sprint(pending.user.ID) + "/roles", &w.adm, `{"roles":["auditor"]}`},
 		{404, "PUT", "/api/v1/admin/users/99999/roles", &w.adm, `{"roles":["developer"]}`},
 		{409, "PUT", "/api/v1/admin/users/" + fmt.Sprint(w.admin.ID) + "/roles", &w.adm, `{"roles":[]}`},
 		{409, "PUT", "/api/v1/admin/users/" + fmt.Sprint(w.adm.user.ID) + "/roles", &w.adm, `{"roles":["developer"]}`},
@@ -797,6 +800,11 @@ func TestUI2_ContractResponsesMatchSchemas(t *testing.T) {
 		w.status(c.callBearer(w.backend, tc.method, tc.path, rep.token, tc.body), tc.status)
 	}
 
+	// Manager roles (docs/design/manager-roles.md): teams built through the
+	// admin routes, team tokens moved by the manager routes, and every new
+	// error code with its details.
+	contractTeams(t, w)
+
 	// The password change and the sign-out come last: they end sessions.
 	lm := w.newLocalMustChange()
 	w.status(c.call(w.backend, false, "GET", "/api/v1/me", &lm, false, ""), 403) // password_change_required
@@ -936,4 +944,99 @@ func setupNameOf(t *testing.T, b *backend, id int64) string {
 	}
 	t.Fatalf("no setup %d", id)
 	return ""
+}
+
+// contractTeams calls every manager-roles route with data, as the right
+// caller, and provokes each new error code; the responses are validated
+// against the contract by w.c. Carla (manager only) manages Ana (manager +
+// developer) and dev-a; Ana manages dev-b.
+func contractTeams(t *testing.T, w *world) {
+	t.Helper()
+	c := w.c
+	id := func(s sess) string { return fmt.Sprint(s.user.ID) }
+	carla := w.newUser("carla", store.StatusActive, store.RoleManager)
+	ana := w.newUser("ana", store.StatusActive, store.RoleDeveloper, store.RoleManager)
+	w.must(200, "PUT", "/api/v1/admin/teams/"+id(carla)+"/monthly-tokens", &w.adm, `{"amount_tokens":800}`)
+	w.must(200, "PUT", "/api/v1/admin/teams/"+id(carla)+"/monthly-tokens", &w.adm, `{"amount_tokens":900}`) // from next month
+	w.must(200, "POST", "/api/v1/admin/teams/"+id(carla)+"/members", &w.adm,
+		fmt.Sprintf(`{"people":[{"user_id":%d,"expected_manager_id":null},{"user_id":%d,"expected_manager_id":null}]}`, ana.user.ID, w.devA.user.ID))
+	w.must(200, "POST", "/api/v1/admin/teams/"+id(ana)+"/members", &w.adm,
+		fmt.Sprintf(`{"people":[{"user_id":%d,"expected_manager_id":null}]}`, w.devB.user.ID))
+	w.must(201, "POST", "/api/v1/admin/users/"+id(carla)+"/grants", &w.adm, `{"amount_tokens":100,"reason":"pilot","kind":"team"}`)
+	w.must(201, "POST", "/api/v1/admin/users/"+id(w.devA)+"/grants", &w.adm, `{"amount_tokens":1,"reason":"own, said","kind":"own"}`)
+	w.must(201, "POST", "/api/v1/team/assignments", &carla, fmt.Sprintf(`{"user_id":%d,"kind":"own","amount_tokens":50,"reason":"release week"}`, w.devB.user.ID))
+	w.must(201, "POST", "/api/v1/team/assignments", &carla, fmt.Sprintf(`{"user_id":%d,"kind":"team","amount_tokens":200}`, ana.user.ID))
+	w.must(201, "POST", "/api/v1/team/assignments", &ana, fmt.Sprintf(`{"user_id":%d,"kind":"own","amount_tokens":30}`, w.devB.user.ID))
+	w.must(201, "POST", "/api/v1/team/takebacks", &carla,
+		fmt.Sprintf(`{"user_id":%d,"kind":"own","amount_tokens":10,"reason":"rebalancing","seen_mode":"assigned_only"}`, w.devB.user.ID))
+	w.must(201, "POST", "/api/v1/team/takebacks", &carla, fmt.Sprintf(`{"user_id":%d,"kind":"team","amount_tokens":20,"reason":"rebalancing"}`, ana.user.ID))
+	// A manager whose role is removed: what is left expires (T6).
+	gone := w.newUser("gone-manager", store.StatusActive, store.RoleDeveloper, store.RoleManager)
+	w.must(200, "PUT", "/api/v1/admin/teams/"+id(gone)+"/monthly-tokens", &w.adm, `{"amount_tokens":40}`)
+	w.must(200, "PUT", "/api/v1/admin/users/"+id(gone)+"/roles", &w.adm, `{"roles":["developer"]}`)
+	w.must(200, "PUT", "/api/v1/admin/settings", &w.adm, strings.TrimSuffix(contractSettingsBody, "}")+`,"manager_take_back":"assigned_only"}`)
+
+	for _, s := range []*sess{&carla, &ana} {
+		w.status(w.get("/api/v1/team", s), 200)
+		w.status(w.get("/api/v1/team/ledger", s), 200)
+		w.status(w.get("/api/v1/team/ledger?rollup=day", s), 200)
+		w.status(w.get("/api/v1/team/ledger?limit=1&period=2026-11", s), 200)
+		w.status(w.get("/api/v1/me", s), 200)
+	}
+	for _, s := range []*sess{&w.devA, &w.devB} {
+		w.status(w.get("/api/v1/me", s), 200)
+		w.status(w.get("/api/v1/me/ledger", s), 200)
+	}
+	w.status(w.get("/api/v1/admin/teams", &w.adm), 200)
+	w.status(w.get("/api/v1/admin/teams/"+id(carla)+"/ledger", &w.adm), 200)
+	w.status(w.get("/api/v1/admin/teams/"+id(gone)+"/ledger?rollup=day", &w.adm), 200)
+	w.status(w.get("/api/v1/admin/users", &w.adm), 200)
+	w.status(w.get("/api/v1/admin/settings", &w.adm), 200)
+	w.must(200, "PUT", "/api/v1/admin/users/"+id(w.devA)+"/manager", &w.adm,
+		fmt.Sprintf(`{"manager_id":%d,"expected_manager_id":%d}`, ana.user.ID, carla.user.ID))
+	w.must(200, "PUT", "/api/v1/admin/users/"+id(w.devA)+"/manager", &w.adm, fmt.Sprintf(`{"manager_id":null,"expected_manager_id":%d}`, ana.user.ID))
+
+	for _, tc := range []struct {
+		status       int
+		code         string
+		method, path string
+		as           *sess
+		body         string
+	}{
+		{409, "team_tokens_insufficient", "POST", "/api/v1/team/assignments", &carla, fmt.Sprintf(`{"user_id":%d,"kind":"own","amount_tokens":100000}`, w.devB.user.ID)},
+		{409, "exceeds_max", "POST", "/api/v1/team/takebacks", &carla, fmt.Sprintf(`{"user_id":%d,"kind":"own","amount_tokens":1000,"reason":"x"}`, w.devB.user.ID)},
+		{409, "nothing_to_take_back", "POST", "/api/v1/team/takebacks", &carla, fmt.Sprintf(`{"user_id":%d,"kind":"own","amount_tokens":1,"reason":"x"}`, ana.user.ID)},
+		{409, "setting_changed", "POST", "/api/v1/team/takebacks", &carla, fmt.Sprintf(`{"user_id":%d,"kind":"own","amount_tokens":1,"reason":"x","seen_mode":"anything_left"}`, w.devB.user.ID)},
+		{409, "kind_unavailable", "POST", "/api/v1/team/assignments", &carla, fmt.Sprintf(`{"user_id":%d,"kind":"team","amount_tokens":1}`, w.devB.user.ID)},
+		{404, "not_found", "POST", "/api/v1/team/assignments", &carla, fmt.Sprintf(`{"user_id":%d,"kind":"own","amount_tokens":1}`, w.adm.user.ID)},
+		{404, "not_found", "POST", "/api/v1/team/takebacks", &carla, fmt.Sprintf(`{"user_id":%d,"kind":"own","amount_tokens":1,"reason":"x"}`, w.devA.user.ID)},
+		{400, "validation", "POST", "/api/v1/team/assignments", &carla, fmt.Sprintf(`{"user_id":%d,"kind":"own","amount_tokens":1}`, carla.user.ID)},
+		{400, "validation", "POST", "/api/v1/team/takebacks", &carla, fmt.Sprintf(`{"user_id":%d,"kind":"own","amount_tokens":1}`, w.devB.user.ID)},
+		{400, "validation", "GET", "/api/v1/team/ledger?period=nope", &carla, ""},
+		{403, "forbidden", "GET", "/api/v1/team", &w.devA, ""},
+		{409, "has_team_members", "PUT", "/api/v1/admin/users/" + id(carla) + "/roles", &w.adm, `{"roles":["developer"]}`},
+		{409, "hierarchy_cycle", "POST", "/api/v1/admin/teams/" + id(ana) + "/members", &w.adm, fmt.Sprintf(`{"people":[{"user_id":%d,"expected_manager_id":null}]}`, carla.user.ID)},
+		{409, "conflict", "POST", "/api/v1/admin/teams/" + id(carla) + "/members", &w.adm, fmt.Sprintf(`{"people":[{"user_id":%d,"expected_manager_id":null}]}`, w.devB.user.ID)},
+		{409, "conflict", "PUT", "/api/v1/admin/users/" + id(w.devB) + "/manager", &w.adm, fmt.Sprintf(`{"manager_id":%d,"expected_manager_id":null}`, carla.user.ID)},
+		{409, "not_a_manager", "POST", "/api/v1/admin/teams/" + id(w.devA) + "/members", &w.adm, fmt.Sprintf(`{"people":[{"user_id":%d,"expected_manager_id":null}]}`, w.devB.user.ID)},
+		{409, "not_a_manager", "PUT", "/api/v1/admin/teams/" + id(w.devA) + "/monthly-tokens", &w.adm, `{"amount_tokens":1}`},
+		{409, "not_a_manager", "POST", "/api/v1/admin/users/" + id(w.devA) + "/grants", &w.adm, `{"amount_tokens":1,"reason":"x","kind":"team"}`},
+		{409, "team_tokens_insufficient", "POST", "/api/v1/admin/users/" + id(carla) + "/grants", &w.adm, `{"amount_tokens":-100000,"reason":"x","kind":"team"}`},
+		{409, "no_own_tokens", "POST", "/api/v1/admin/users/" + id(carla) + "/grants", &w.adm, `{"amount_tokens":1,"reason":"x"}`},
+		{409, "no_own_tokens", "POST", "/api/v1/admin/users/" + id(carla) + "/reset", &w.adm, `{"reason":"x"}`},
+		{409, "local_admin_protected", "PUT", "/api/v1/admin/users/" + fmt.Sprint(w.admin.ID) + "/manager", &w.adm, `{"manager_id":null,"expected_manager_id":null}`},
+		{400, "validation", "PUT", "/api/v1/admin/users/" + id(ana) + "/manager", &w.adm, fmt.Sprintf(`{"manager_id":%d,"expected_manager_id":null}`, ana.user.ID)},
+		{400, "validation", "PUT", "/api/v1/admin/teams/" + id(carla) + "/monthly-tokens", &w.adm, `{"amount_tokens":-1}`},
+		{400, "validation", "POST", "/api/v1/admin/teams/" + id(carla) + "/members", &w.adm, `{"people":[]}`},
+		{404, "not_found", "GET", "/api/v1/admin/teams/99999/ledger", &w.adm, ""},
+		{404, "not_found", "POST", "/api/v1/admin/teams/99999/members", &w.adm, fmt.Sprintf(`{"people":[{"user_id":%d,"expected_manager_id":null}]}`, w.devA.user.ID)},
+		{404, "not_found", "PUT", "/api/v1/admin/users/99999/manager", &w.adm, `{"manager_id":null,"expected_manager_id":null}`},
+		{404, "not_found", "PUT", "/api/v1/admin/teams/99999/monthly-tokens", &w.adm, `{"amount_tokens":1}`},
+	} {
+		rec := c.call(w.backend, false, tc.method, tc.path, tc.as, true, tc.body)
+		w.status(rec, tc.status)
+		if got := permErrCode(rec); got != tc.code {
+			t.Errorf("%s %s: code %q, want %q: %s", tc.method, tc.path, got, tc.code, rec.Body)
+		}
+	}
 }

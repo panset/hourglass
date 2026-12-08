@@ -1,0 +1,47 @@
+/* SPDX-License-Identifier: MIT */
+.region { display: flex; flex-direction: column; gap: var(--gap-region); }
+.titleBlock { display: flex; flex-direction: column; gap: 4px; }
+.titleBlock h1 { margin: 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--gap-card); }
+.card { border: 1px solid var(--color-border); border-radius: var(--radius-card); padding: var(--card-pad); }
+.caption { font-size: var(--fs-12); color: var(--color-muted); }
+.value { font-size: var(--fs-28); font-weight: 600; }
+.sub { font-size: var(--fs-13); color: var(--color-muted); }
+.note { font-size: var(--fs-13); color: var(--color-muted); margin: 0; }
+.notes { display: flex; flex-direction: column; gap: 4px; }
+.section { display: flex; flex-direction: column; gap: var(--gap-control); }
+.section h2 { margin: 0; }
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-control) 16px; }
+.search { display: flex; align-items: center; gap: 8px; font-size: var(--fs-13); }
+.search input { width: 260px; max-width: 100%; }
+.linkButton { border: 0; background: none; padding: 0; font: inherit; color: var(--color-accent); text-decoration: underline; cursor: pointer; }
+.linkButton:hover { color: var(--color-accent-hover); }
+.expandAll { display: flex; gap: 8px; font-size: var(--fs-13); }
+@media (max-width: 479px) { .search, .search input { width: 100%; } }
+
+/* The people table: stated widths so a column does not move with its data (D105); Person sticks at narrow widths (UX 8). */
+.people th:first-child, .people td:first-child { position: sticky; left: 0; background: var(--color-bg); z-index: 1; min-width: 240px; }
+.person { display: flex; align-items: flex-start; gap: 6px; }
+.name { font-weight: 600; border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--color-accent); cursor: pointer; text-align: left; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name:hover { color: var(--color-accent-hover); text-decoration: underline; }
+.context .name { color: var(--color-muted); }
+.line2 { display: block; font-size: var(--fs-12); color: var(--color-muted); white-space: nowrap; }
+.num { font-variant-numeric: tabular-nums; }
+.overdrawn { color: var(--color-amber-text); font-weight: 600; }
+.cellStack { display: flex; flex-direction: column; }
+.stripCell { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.actions { display: inline-flex; gap: 8px; justify-content: flex-end; }
+@media (max-width: 719px) { .indent { --step: 12px !important; } }
+
+.pager { display: flex; gap: var(--gap-control); margin: 8px 0 0; }
+
+.dl { display: grid; grid-template-columns: 1fr; gap: 16px; }
+.dl h3 { font-size: var(--fs-14); margin: 0 0 4px; }
+.dl p { margin: 0; }
+.dialogForm { display: flex; flex-direction: column; gap: var(--gap-control); }
+.radios { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.radios legend { font-size: var(--fs-13); font-weight: 600; padding: 0; margin-bottom: 4px; }
+.radio { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-14); }
+.radio input { margin-top: 3px; }
+.radioOff { color: var(--color-muted); }

@@ -232,7 +232,7 @@ func TestPRE5_AddValidatesEveryEmailAndRoleAllOrNothing(t *testing.T) {
 		})
 	}
 	for name, tc := range map[string]struct{ body, field, mentions string }{
-		"unknown role":   {addBody([]string{"r@example.test"}, `["manager"]`), "roles", `"manager"`},
+		"unknown role":   {addBody([]string{"r@example.test"}, `["auditor"]`), "roles", `"auditor"`},
 		"empty roles":    {addBody([]string{"r@example.test"}, `[]`), "roles", "must not be empty"},
 		"duplicate role": {addBody([]string{"r@example.test"}, `["developer","developer"]`), "roles", "duplicate"},
 		"no roles":       {`{"emails":["r@example.test"]}`, "roles", "required"},

@@ -21,12 +21,17 @@ const (
 	TypeExpiry    EntryType = "expiry"
 	TypeCarryover EntryType = "carryover"
 	TypeReset     EntryType = "reset"
+	// TypeAssignment adds team tokens a manager assigned to own tokens, and
+	// TypeTakeback removes what a manager took back (MGR-8). Both carry the
+	// transfer they belong to.
+	TypeAssignment EntryType = "assignment"
+	TypeTakeback   EntryType = "takeback"
 )
 
 // Valid reports whether t is one of the LED-1 entry types.
 func (t EntryType) Valid() bool {
 	switch t {
-	case TypeAllowance, TypeGrant, TypeDebit, TypeExpiry, TypeCarryover, TypeReset:
+	case TypeAllowance, TypeGrant, TypeDebit, TypeExpiry, TypeCarryover, TypeReset, TypeAssignment, TypeTakeback:
 		return true
 	}
 	return false
@@ -42,6 +47,8 @@ type Entry struct {
 	ActorID   *int64
 	Reason    string
 	CreatedAt time.Time
+	// TransferID is set exactly for assignment and takeback entries.
+	TransferID *int64
 }
 
 var (

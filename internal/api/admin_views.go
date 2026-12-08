@@ -43,6 +43,9 @@ type adminState struct {
 	roles       map[int64][]string
 	multiplier  float64
 	poll        collector.PollView
+	// team is the reporting lines and team token figures the AdminUser view
+	// needs (manager roles); loaded by loadTeamState for the user routes only.
+	team *teamState
 }
 
 // noLedgerStats as the userID of loadAdminState loads no ledger figures at all
@@ -189,6 +192,12 @@ type adminUserView struct {
 	ActiveHolds     []activeHoldRef `json:"active_holds"`
 	FirstSignInAt   string          `json:"first_sign_in_at"`
 	LastLoginAt     *string         `json:"last_login_at"`
+	// Manager roles (MGR-10, MGR-12): whether the user has own tokens (an
+	// acquirer that is not the local admin), their manager, and, for a
+	// manager, their team figures.
+	HasOwnTokens bool           `json:"has_own_tokens"`
+	Manager      *userRefView   `json:"manager"`
+	Team         *adminUserTeam `json:"team"`
 	// Sort keys, not part of the JSON.
 	createdAt time.Time
 	sortName  string
@@ -197,8 +206,9 @@ type adminUserView struct {
 // userView builds the AdminUser of a row. Balance and month-to-date burn are
 // null for a user with no role (no allowance; the rollover skips them, LED-3,
 // so a figure would be stale). The balance is also null for the local admin,
-// whose burn is 0, and for a user whose ledger has never had an entry. A user
-// is overdrawn when they hold a role and the balance is zero or below.
+// whose burn is 0, for a user whose ledger has never had an entry, and for a
+// user without own tokens (manager only, MGR-12). A user is overdrawn when
+// they have own tokens and the balance is zero or below.
 func (s *adminState) userView(u store.User) adminUserView {
 	roles := s.roles[u.ID]
 	if roles == nil {
@@ -209,8 +219,15 @@ func (s *adminState) userView(u store.User) adminUserView {
 		Status: u.Status, Roles: roles, IsLocalAdmin: u.AuthSource == store.AuthLocal,
 		ActiveHolds: []activeHoldRef{}, FirstSignInAt: ts(u.CreatedAt), LastLoginAt: tsPtr(u.LastLoginAt),
 	}
+	v.HasOwnTokens = hasOwnTokens(u, roles)
+	if s.team != nil {
+		v.Manager = s.team.managerOf(u.ID)
+		if store.HasRole(roles, store.RoleManager) {
+			v.Team = s.team.userTeam(u.ID)
+		}
+	}
 	if !v.IsLocalAdmin && len(roles) > 0 {
-		if mt, ok := s.balance(u.ID); ok {
+		if mt, ok := s.balance(u.ID); ok && v.HasOwnTokens {
 			b := tokens(mt)
 			v.BalanceTokens = &b
 			v.Overdrawn = mt <= 0
@@ -272,6 +289,9 @@ func (a *API) userViewByID(ctx context.Context, id int64) (adminUserView, error)
 	}
 	s, err := a.loadAdminState(ctx, id, "")
 	if err != nil {
+		return adminUserView{}, err
+	}
+	if s.team, err = a.loadTeamState(ctx, s.period, []store.User{u}); err != nil {
 		return adminUserView{}, err
 	}
 	return s.userView(u), nil

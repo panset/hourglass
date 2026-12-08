@@ -36,8 +36,10 @@ import { Receiver, Reporter, type ReportedWeight } from "../reporter/reporter";
 const MODE = "integration";
 const OUT = process.env.E2E_OUT ?? path.resolve(__dirname, "..", "..", "out", MODE);
 const BASE = process.env.E2E_BASE_URL ?? "http://localhost:8080";
+const KC_PORT = process.env.E2E_KEYCLOAK_PORT ?? "8081"; // host ports can be moved, see e2e/README.md "Other host ports"
+const APP_HOST = new URL(BASE).host;
 const CLOCK = process.env.E2E_CLOCK_URL ?? "http://localhost:8091";
-const RECEIVER_PORT = 9100; // config.integration.yaml points the webhook at host.docker.internal:9100
+const RECEIVER_PORT = Number(process.env.E2E_RECEIVER_PORT ?? 9100); // config.integration.yaml points the webhook at host.docker.internal:9100
 const WEBHOOK_SECRET = "dev-only-webhook-secret"; // config.integration.yaml
 
 const ADMIN_INITIAL = "dev-only-not-a-secret";
@@ -103,7 +105,7 @@ const nav = (page: Page, name: string) =>
 async function signInSSO(page: Page, who: { user: string; password: string }) {
   await page.goto("/login");
   await page.getByRole("link", { name: "Sign in with SSO" }).click();
-  await page.waitForURL(/keycloak\.localhost:8081|localhost:8080\/(?!auth\/)/, { timeout: 60_000 });
+  await page.waitForURL((u) => u.host === `keycloak.localhost:${KC_PORT}` || (u.host === APP_HOST && !u.pathname.startsWith("/auth/")), { timeout: 60_000 });
   if (page.url().includes("keycloak.localhost")) {
     await page.locator("#username").fill(who.user);
     await page.locator("#password").fill(who.password);
@@ -127,7 +129,7 @@ async function adminSignIn(page: Page) {
 
 /** As in the acceptance run: the clock jump must not outlive the Keycloak tokens (D34). Outside world; Hourglass untouched. */
 async function stretchKeycloakTokenLifetime() {
-  const kc = process.env.E2E_KEYCLOAK_URL ?? "http://localhost:8081";
+  const kc = process.env.E2E_KEYCLOAK_URL ?? `http://localhost:${KC_PORT}`;
   const tok = await fetch(`${kc}/realms/master/protocol/openid-connect/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },

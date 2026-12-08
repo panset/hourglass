@@ -155,6 +155,17 @@ describe("My usage page", () => {
     expect(within(table).getByText("+40")).toBeInTheDocument();
   });
 
+  it("D6: a take-back of one token reads '1 token', of two '2 tokens'", async () => {
+    const tb = (n: number) => ({ ...me, latest_takeback: { amount_tokens: n, at: "2026-11-07T10:00:00Z", actor_name: "Carla Senior", reason: "probe" } });
+    mockApi({ ...okRoutes(), "GET /api/v1/me": tb(1) });
+    const first = mount();
+    expect(await screen.findByText(/Carla Senior took back 1 token on /)).toBeInTheDocument();
+    first.unmount();
+    mockApi({ ...okRoutes(), "GET /api/v1/me": tb(2) });
+    mount();
+    expect(await screen.findByText(/Carla Senior took back 2 tokens on /)).toBeInTheDocument();
+  });
+
   it("projected run-out shows 'not this month' when the API says so", async () => {
     mockApi({ ...okRoutes(), "GET /api/v1/me": { ...me, projection: "not_this_month", projected_runout_at: null } });
     mount();

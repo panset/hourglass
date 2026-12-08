@@ -36,11 +36,13 @@ import (
 //
 //	user.roles        PUT users/{id}/roles
 //	user.reject       POST users/{id}/reject
-//	ledger.grant      POST users/{id}/grants   (written by internal/ledger)
+//	ledger.grant      POST users/{id}/grants   (written by internal/ledger; kind "team" for team tokens)
 //	ledger.reset      POST users/{id}/reset    (written by internal/ledger)
 //	setup.create, setup.update, setup.delete
 //	rules.replace     PUT rules
 //	settings.update   PUT settings
+//	user.manager      POST teams/{id}/members, PUT users/{id}/manager (handlers_team.go)
+//	team.assignment, team.takeback, team.monthly_tokens  written by internal/ledger
 //	hold.force_release  written by internal/holds
 
 // ---- users ----
@@ -62,6 +64,10 @@ func (a *API) listAdminUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	all, err := a.d.Store.ListUsers(ctx, "")
 	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	if s.team, err = a.loadTeamState(ctx, s.period, all); err != nil {
 		a.writeError(w, r, err)
 		return
 	}
@@ -142,6 +148,15 @@ func (a *API) setUserRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if !hasString(roles, store.RoleManager) && a.d.Ledger != nil {
+		// A manager role that goes away expires the team tokens of the current
+		// month (T6): run a pending month rollover first, so the expiry lands
+		// in the right month (MGR-5).
+		if err := a.d.Ledger.EnsureRolledOver(ctx); err != nil {
+			a.writeError(w, r, err)
+			return
+		}
+	}
 	now := a.d.Clock.Now()
 	var approved *hourglass.Event
 	err = a.d.Store.Tx(ctx, func(tx *store.Tx) error {
@@ -169,13 +184,28 @@ func (a *API) setUserRoles(w http.ResponseWriter, r *http.Request) {
 				return adminRefuse(apierr.LastAdmin, "at least one admin must remain")
 			}
 		}
-		if len(roles) == 0 {
-			n, err := tx.CountActiveHolds(ctx, id)
+		// H4 (MGR-3): the manager role stays while anyone reports to them.
+		hadManager, willHaveManager := hasString(before, store.RoleManager), hasString(roles, store.RoleManager)
+		if hadManager && !willHaveManager {
+			n, err := tx.CountDirectReports(ctx, id)
 			if err != nil {
 				return err
 			}
 			if n > 0 {
-				return adminRefuse(apierr.HasActiveHold, "the user holds a setup; force-release it first")
+				noun := "direct reports"
+				if n == 1 {
+					noun = "direct report"
+				}
+				return adminRefuseWith(apierr.HasTeamMembers,
+					fmt.Sprintf("%s still has %d %s; move them or remove them from the team first", userDisplayName(u), n, noun),
+					"", map[string]any{"direct_report_count": n})
+			}
+		}
+		// A user who holds a setup keeps a role that can acquire (an empty set
+		// as before, and T7: manager only from developer or admin).
+		if !store.IsAcquirer(roles) {
+			if err := noHoldWhenNotAcquiring(ctx, tx, id, len(roles) == 0); err != nil {
+				return err
 			}
 		}
 		statusAfter, ev, err := grantRolesTx(ctx, tx, a.d.Ledger, u, roles, now)
@@ -183,9 +213,19 @@ func (a *API) setUserRoles(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		approved = ev
+		after := map[string]any{"roles": roles, "status": statusAfter}
+		if hadManager && !willHaveManager && a.d.Ledger != nil {
+			// T6: what is left of the team tokens expires now and the monthly
+			// amount is deleted.
+			expired, oldAmount, err := a.d.Ledger.ExpireTeamTx(tx, id, caller.ID, now)
+			if err != nil {
+				return err
+			}
+			after["team_tokens_expired"] = tokens(expired)
+			after["monthly_team_tokens_was"] = tokens(oldAmount)
+		}
 		return putAudit(ctx, tx, caller.ID, auditUserRoles, targetID("user", id),
-			map[string]any{"roles": nonNil(before), "status": u.Status},
-			map[string]any{"roles": roles, "status": statusAfter}, now)
+			map[string]any{"roles": nonNil(before), "status": u.Status}, after, now)
 	})
 	if err != nil {
 		a.adminFail(w, r, err)
@@ -246,9 +286,20 @@ func (a *API) grantTokens(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Amount *float64 `json:"amount_tokens"`
 		Reason *string  `json:"reason"`
+		// Kind is optional (MGR-11): absent or own grants own tokens as
+		// before; team adds to a manager's team tokens.
+		Kind *string `json:"kind"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
+	}
+	kind := ledger.KindOwn
+	if body.Kind != nil {
+		kind = ledger.Kind(*body.Kind)
+		if !kind.Valid() {
+			apierr.WriteField(w, http.StatusBadRequest, apierr.Validation, "kind must be own or team", "kind")
+			return
+		}
 	}
 	if body.Amount == nil {
 		apierr.WriteField(w, http.StatusBadRequest, apierr.Validation, "amount_tokens is required", "amount_tokens")
@@ -275,11 +326,62 @@ func (a *API) grantTokens(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errors.New("api: ledger service is not configured"))
 		return
 	}
+	if kind == ledger.KindTeam {
+		e, err := a.d.Ledger.GrantTeam(r.Context(), caller.ID, id, mt, reason)
+		if err != nil {
+			a.writeError(w, r, err)
+			return
+		}
+		a.writeTeamGrant(w, r, caller, e)
+		return
+	}
 	if _, err := a.d.Ledger.Grant(r.Context(), caller.ID, id, mt, reason); err != nil {
 		a.writeError(w, r, err)
 		return
 	}
 	a.writeBalanceChange(w, r, caller, id, string(ledger.TypeGrant))
+}
+
+// writeTeamGrant answers 201 with a team grant: the team token ledger entry,
+// marked kind "team", with the team tokens left after it, and the user.
+func (a *API) writeTeamGrant(w http.ResponseWriter, r *http.Request, caller *auth.User, e store.TeamLedgerEntry) {
+	ctx := r.Context()
+	rows, err := a.d.Store.ListTeamLedger(ctx, e.ManagerID, e.Period)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	var after int64
+	for _, x := range rows {
+		if x.ID <= e.ID {
+			after += x.AmountMT
+		}
+	}
+	uv, err := a.userViewByID(ctx, e.ManagerID)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	type entry struct {
+		ID           int64    `json:"id"`
+		CreatedAt    string   `json:"created_at"`
+		Period       string   `json:"period"`
+		Type         string   `json:"type"`
+		Amount       float64  `json:"amount_tokens"`
+		BalanceAfter float64  `json:"balance_after_tokens"`
+		Multiplier   *float64 `json:"multiplier"`
+		SetupName    *string  `json:"setup_name"`
+		HoldID       *int64   `json:"hold_id"`
+		ActorName    *string  `json:"actor_name"`
+		Reason       *string  `json:"reason"`
+		Kind         string   `json:"kind"`
+	}
+	writeJSON(w, http.StatusCreated, struct {
+		Entry entry         `json:"entry"`
+		User  adminUserView `json:"user"`
+	}{entry{ID: e.ID, CreatedAt: ts(e.CreatedAt), Period: e.Period, Type: e.Type, Amount: tokens(e.AmountMT),
+		BalanceAfter: tokens(after), ActorName: nullIfEmpty(caller.Name), Reason: nullIfEmpty(e.Reason),
+		Kind: string(ledger.KindTeam)}, uv})
 }
 
 // resetBalance is POST /api/v1/admin/users/{id}/reset (LED-5).
@@ -368,8 +470,8 @@ func normaliseRoles(in []string) ([]string, error) {
 	seen := map[string]bool{}
 	out := []string{}
 	for _, r := range in {
-		if r != store.RoleDeveloper && r != store.RoleAdmin {
-			return nil, adminInvalid("roles", "unknown role %q (valid: developer, admin)", r)
+		if r != store.RoleDeveloper && r != store.RoleAdmin && r != store.RoleManager {
+			return nil, adminInvalid("roles", "unknown role %q (valid: developer, admin, manager)", r)
 		}
 		if seen[r] {
 			return nil, adminInvalid("roles", "duplicate role %q", r)
@@ -388,6 +490,34 @@ func hasString(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// noHoldWhenNotAcquiring refuses a role change that leaves a user who holds a
+// setup unable to acquire (409 has_active_hold). An emptied role set keeps
+// the message it always had; otherwise the message names the setup.
+func noHoldWhenNotAcquiring(ctx context.Context, tx *store.Tx, userID int64, emptied bool) error {
+	n, err := tx.CountActiveHolds(ctx, userID)
+	if err != nil || n == 0 {
+		return err
+	}
+	if emptied {
+		return adminRefuse(apierr.HasActiveHold, "the user holds a setup; force-release it first")
+	}
+	hs, err := tx.UserHolds(ctx, userID)
+	if err != nil {
+		return err
+	}
+	name := "a setup"
+	for _, h := range hs {
+		if h.ReleasedAt == nil {
+			if x, err := tx.GetSetup(ctx, h.SetupID); err == nil {
+				name = x.Name
+			}
+			break
+		}
+	}
+	return adminRefuse(apierr.HasActiveHold, "the user holds "+name+
+		" and would no longer have a role that acquires setups; release it first or keep Developer or Admin")
 }
 
 func nonNil(s []string) []string {
@@ -843,10 +973,41 @@ func (a *API) writeSettings(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
+	mgrs, err := settings.LoadManagers(r.Context(), a.d.Store)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
-		Settings settings.Settings `json:"settings"`
-		Runtime  runtimeView       `json:"runtime"`
-	}{cfg, a.runtimeView()})
+		Settings settingsView `json:"settings"`
+		Runtime  runtimeView  `json:"runtime"`
+	}{settingsView{cfg, mgrs}, a.runtimeView()})
+}
+
+// settingsView is the Settings object of the API: the metering settings,
+// then the manager settings group (manager_take_back, MGR-7), which is stored
+// in the same table but kept out of settings.Settings.
+type settingsView struct {
+	s settings.Settings
+	m settings.Managers
+}
+
+func (v settingsView) MarshalJSON() ([]byte, error) {
+	b, err := json.Marshal(v.s)
+	if err != nil {
+		return nil, err
+	}
+	mb, err := json.Marshal(string(v.m.TakeBack))
+	if err != nil {
+		return nil, err
+	}
+	b = bytes.TrimSuffix(bytes.TrimSpace(b), []byte("}"))
+	if len(b) > 1 {
+		b = append(b, ',')
+	}
+	b = append(b, []byte(`"`+settings.KeyManagerTakeBack+`":`)...)
+	b = append(b, mb...)
+	return append(b, '}'), nil
 }
 
 // getSettings is GET /api/v1/admin/settings (ADM-2).
@@ -883,6 +1044,25 @@ func (a *API) updateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_, hasReportedWeights := keys[settings.KeyReportedWeights]
+	// manager_take_back is optional (MGR-7): absent keeps the stored value,
+	// so the v1.6.1 settings page, which does not know it, changes nothing.
+	var nextMgrs *settings.Managers
+	if mraw, has := keys[settings.KeyManagerTakeBack]; has {
+		var v string
+		if err := json.Unmarshal(mraw, &v); err != nil || !settings.TakeBackMode(v).Valid() {
+			apierr.WriteField(w, http.StatusBadRequest, apierr.Validation,
+				"manager_take_back must be assigned_only or anything_left", settings.KeyManagerTakeBack)
+			return
+		}
+		nextMgrs = &settings.Managers{TakeBack: settings.TakeBackMode(v)}
+		delete(keys, settings.KeyManagerTakeBack)
+		b, err := json.Marshal(keys)
+		if err != nil {
+			a.writeError(w, r, err)
+			return
+		}
+		raw = b
+	}
 	var next settings.Settings
 	if err := json.Unmarshal(raw, &next); err != nil {
 		a.writeError(w, r, err) // *settings.FieldError names the key
@@ -901,8 +1081,22 @@ func (a *API) updateSettings(w http.ResponseWriter, r *http.Request) {
 			next.ReportedWeights = old.ReportedWeights
 		}
 		changes, err := settings.SaveAt(ctx, tx, old, next, caller.ID, now)
-		if err != nil || len(changes) == 0 {
+		if err != nil {
 			return err
+		}
+		if nextMgrs != nil {
+			oldMgrs, err := settings.LoadManagers(ctx, tx)
+			if err != nil {
+				return err
+			}
+			more, err := settings.SaveManagers(ctx, tx, oldMgrs, *nextMgrs, caller.ID, now)
+			if err != nil {
+				return err
+			}
+			changes = append(changes, more...)
+		}
+		if len(changes) == 0 {
+			return nil
 		}
 		before, after := map[string]json.RawMessage{}, map[string]json.RawMessage{}
 		for _, c := range changes {

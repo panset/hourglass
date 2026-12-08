@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 )
 
@@ -96,4 +97,77 @@ func (q *queries) PruneUsageSamples(ctx context.Context, cutoff time.Time) (int6
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+// Grouped reads for the team views (MGR-9): one statement per figure,
+// however many members a team has.
+
+// SumDebitsSinceByUser sums the sampled debits of each given user with
+// polled_at >= since, in one statement (users without debits are absent).
+func (q *queries) SumDebitsSinceByUser(ctx context.Context, userIDs []int64, since time.Time) (map[int64]int64, error) {
+	out := map[int64]int64{}
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	rows, err := q.db.QueryContext(ctx, `SELECT h.user_id, SUM(u.debit_mt) FROM usage_samples u
+		JOIN holds h ON h.id = u.hold_id
+		WHERE u.polled_at >= ? AND h.user_id IN (`+placeholders(len(userIDs))+`)
+		GROUP BY h.user_id`, append([]any{FormatTime(since)}, int64Args(userIDs)...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, n int64
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+// DayRange is one local day: its label (YYYY-MM-DD) and its start and end
+// instants. The caller computes them in the configured zone, so the query is
+// exact for any offset, half-hour zones and DST days included.
+type DayRange struct {
+	Day        string
+	Start, End time.Time
+}
+
+// UserDayDebit is what one user was debited on one day, positive.
+type UserDayDebit struct {
+	UserID  int64
+	Day     string
+	DebitMT int64
+}
+
+// DailyLedgerDebits sums the debit rows of a period per user and local day, in
+// one statement: the days are a VALUES list joined on created_at. Users and
+// days without debits are absent. Rows are ordered by user then day.
+func (q *queries) DailyLedgerDebits(ctx context.Context, period string, days []DayRange, userIDs []int64) ([]UserDayDebit, error) {
+	if len(days) == 0 || len(userIDs) == 0 {
+		return nil, nil
+	}
+	var (
+		vals strings.Builder
+		args []any
+	)
+	for i, d := range days {
+		if i > 0 {
+			vals.WriteString(", ")
+		}
+		vals.WriteString("(?, ?, ?)")
+		args = append(args, d.Day, FormatTime(d.Start), FormatTime(d.End))
+	}
+	args = append(args, period)
+	args = append(args, int64Args(userIDs)...)
+	return collect(ctx, q.db, func(r rowScanner) (UserDayDebit, error) {
+		var d UserDayDebit
+		return d, r.Scan(&d.UserID, &d.Day, &d.DebitMT)
+	}, `WITH days (d, s, e) AS (VALUES `+vals.String()+`)
+		SELECT l.user_id, days.d, -SUM(l.amount_mt) FROM ledger l
+		JOIN days ON l.created_at >= days.s AND l.created_at < days.e
+		WHERE l.period = ? AND l.type = 'debit' AND l.user_id IN (`+placeholders(len(userIDs))+`)
+		GROUP BY l.user_id, days.d ORDER BY l.user_id, days.d`, args...)
 }

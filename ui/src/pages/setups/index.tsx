@@ -13,6 +13,7 @@ import { useApi } from "../../hooks/useApi";
 import { POLL_INTERVAL_MS } from "../../hooks/usePolling";
 import { formatMultiplier, formatRate } from "../../lib/format";
 import { displayNameOf } from "../../lib/person";
+import { sessionHasOwnTokens, sessionIsManager } from "../../lib/team";
 import { isAdmin, useSession } from "../../shell/session";
 import { elapsedSince, isPendingRelease, releaseHold, type Hold, type Setup, type SetupList } from "../usage/holdApi";
 import { SelectorBox, type SelectorBoxHandle } from "./SelectorBox";
@@ -41,11 +42,16 @@ function stateOf(s: Setup): Exclude<StateFilter, ""> {
 }
 
 /** Why the Acquire buttons are disabled: the API decides (`can_acquire`), the page only words the reason. */
-function acquireBlock(me: Me | undefined): string | undefined {
+function acquireBlock(me: Me | undefined, manager: boolean): string | undefined {
   if (!me || me.can_acquire) return undefined;
   switch (me.cannot_acquire_reason) {
-    case "insufficient_tokens":
-      return "Your balance is zero or below, so you cannot acquire setups.";
+    case "insufficient_tokens": {
+      const base = "Your balance is zero or below, so you cannot acquire setups.";
+      // A manager's team tokens cannot pay for their own setups (UX 6.4).
+      if (!manager) return base;
+      const who = me.manager?.display_name;
+      return `${base} Team tokens cannot be used on your own setups; ask ${who ?? "an admin"}${who ? " or an admin" : ""}.`;
+    }
     case "hold_limit":
       return `You already hold ${me.hold_count} of ${me.hold_limit} allowed setups.`;
     default:
@@ -58,6 +64,9 @@ export default function SetupsPage() {
   const toast = useToast();
   const admin = isAdmin(session);
   const localAdmin = session.is_local_admin;
+  // A manager-only person can see every setup but acquires none (R2): no action column, one line saying why (UX 7).
+  const managerOnly = !localAdmin && !sessionHasOwnTokens(session);
+  const noActions = localAdmin || managerOnly;
 
   const [selectorDraft, setSelectorDraft] = useState("");
   const [selector, setSelector] = useState("");
@@ -84,10 +93,10 @@ export default function SetupsPage() {
 
   const poll = { pollMs: POLL_INTERVAL_MS };
   const setups = useApi(() => getSetups(selector), [selector], poll);
-  const me = useApi(getMe, [], { ...poll, enabled: !localAdmin });
+  const me = useApi(getMe, [], { ...poll, enabled: !noActions });
 
   const data = setups.data;
-  const block = localAdmin ? undefined : acquireBlock(me.data);
+  const block = noActions ? undefined : acquireBlock(me.data, sessionIsManager(session));
 
   const labelIndex = data?.label_index ?? [];
   const rows = (data?.setups ?? []).filter((s) => {
@@ -308,7 +317,7 @@ export default function SetupsPage() {
     },
   ];
   // The local admin can neither acquire nor hold: no row has an action, so the column is left out.
-  const columns = localAdmin ? allColumns.filter((c) => c.key !== "action") : allColumns;
+  const columns = noActions ? allColumns.filter((c) => c.key !== "action") : allColumns;
 
   const otherError = setups.error && !selectorError ? setups.error : undefined;
   const cost = acquiring?.cost_per_hour_tokens;
@@ -324,6 +333,12 @@ export default function SetupsPage() {
             </div>
           ) : null}
         </div>
+
+        {managerOnly ? (
+          <Alert tone="info">
+            Your role (manager) does not acquire setups. You can see every setup and who holds it; the people in your team acquire their own.
+          </Alert>
+        ) : null}
 
         <div className={styles.filters}>
           <Field label="State">
@@ -413,7 +428,7 @@ export default function SetupsPage() {
         {otherError ? <Alert tone="error">{otherError.message}</Alert> : null}
         {setups.loading && !data ? <p role="status">Loading…</p> : null}
         {data ? (
-          <div className={localAdmin ? undefined : styles.withActions}>
+          <div className={noActions ? undefined : styles.withActions}>
             <Table<Setup>
               label="All setups"
               columns={columns}

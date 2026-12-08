@@ -161,8 +161,8 @@ func TestUPG1_ReleaseDatabaseUpgradesAtStartAndKeepsEveryNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = mig.Close()
-	if migrated != 8 || integrity != "ok" {
-		t.Fatalf("after the start: schema version %d (want 8), integrity %q", migrated, integrity)
+	if want := store.SchemaVersion(); migrated != want || integrity != "ok" {
+		t.Fatalf("after the start: schema version %d (want %d), integrity %q", migrated, want, integrity)
 	}
 	st, err := store.Open(db)
 	if err != nil {

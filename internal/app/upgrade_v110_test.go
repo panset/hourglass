@@ -216,8 +216,8 @@ func checkMigratedShape(t *testing.T, db string, before tableDump, oldSamples in
 		t.Fatal(err)
 	}
 	_ = mig.Close()
-	if migrated != 8 || integrity != "ok" {
-		t.Fatalf("after the start: schema version %d (want 8), integrity %q", migrated, integrity)
+	if want := store.SchemaVersion(); migrated != want || integrity != "ok" {
+		t.Fatalf("after the start: schema version %d (want %d), integrity %q", migrated, want, integrity)
 	}
 	if oldNonNull != 0 {
 		t.Errorf("usage_samples.weight_source is set in %d of the rows the release wrote, want none", oldNonNull)
@@ -233,7 +233,7 @@ func checkMigratedShape(t *testing.T, db string, before tableDump, oldSamples in
 		}
 	}
 	sort.Strings(addedTables)
-	if want := []string{"reported_weights", "reported_weights_meta"}; !reflect.DeepEqual(addedTables, want) {
+	if want := []string{"manager_monthly_tokens", "reported_weights", "reported_weights_meta", "reporting_lines", "team_token_ledger", "transfers"}; !reflect.DeepEqual(addedTables, want) {
 		t.Errorf("new tables %v, want %v", addedTables, want)
 	}
 	addedCols := map[string][]string{}
@@ -251,7 +251,7 @@ func checkMigratedShape(t *testing.T, db string, before tableDump, oldSamples in
 			}
 		}
 	}
-	if want := map[string][]string{"usage_samples": {"weight_source"}, "setups": {"weight_override"}}; !reflect.DeepEqual(addedCols, want) {
+	if want := map[string][]string{"usage_samples": {"weight_source"}, "setups": {"weight_override"}, "ledger": {"transfer_id"}}; !reflect.DeepEqual(addedCols, want) {
 		t.Errorf("new columns %v, want %v", addedCols, want)
 	}
 	for tb, cols := range addedCols {
@@ -295,10 +295,10 @@ func checkRecordedNumbers(t *testing.T, db string, f v110Numbers) {
 }
 
 // WGT-19 (migration): opening the release's database with the new code, which
-// is what the application does first at start, takes schema 7 to 8 and
+// is what the application does first at start, takes schema 7 to the current one and
 // rewrites no row: every row of every table the release had, in the columns it
-// had, is the same afterwards (schema_migrations gains the row of 0008 and
-// nothing else changes). The new columns are null and the new tables are empty.
+// had, is the same afterwards (schema_migrations gains the rows of 0008 and
+// 0009 and nothing else changes). The new columns are null and the new tables are empty.
 func TestWGT19_MigrationRewritesNoRowOfV110Database(t *testing.T) {
 	_, db, f, before := copyV110Database(t)
 	st, err := store.Open(db) // migrates to the current schema
@@ -321,8 +321,8 @@ func TestWGT19_MigrationRewritesNoRowOfV110Database(t *testing.T) {
 					t.Errorf("schema_migrations: the row %q of the release is gone or changed", x)
 				}
 			}
-			if len(got) != len(want)+1 {
-				t.Errorf("schema_migrations has %d rows after the migration, want %d", len(got), len(want)+1)
+			if len(got) != len(want)+2 {
+				t.Errorf("schema_migrations has %d rows after the migration, want %d", len(got), len(want)+2)
 			}
 			continue
 		}
@@ -358,7 +358,7 @@ func TestWGT19_ApplicationStartUpgradesV110DatabaseAndKeepsEveryNumber(t *testin
 	for tb, want := range before.rows {
 		got := after.rows[tb]
 		if tb == "schema_migrations" {
-			continue // checked below: the row of 0008 is the only addition
+			continue // the rows of 0008 and 0009 are the only additions
 		}
 		switch {
 		case tb == "holds":

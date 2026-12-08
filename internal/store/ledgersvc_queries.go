@@ -16,6 +16,20 @@ func (q *queries) LatestAllowancePeriod(ctx context.Context) (string, error) {
 	return p.String, err
 }
 
+// LatestOpenedPeriod returns the last opened period: the newer of the newest
+// allowance period in the ledger and the newest monthly period in the team
+// token ledger, or "" when neither has a row. Without the team side a lab
+// whose only role holders are managers would never roll over (MGR-5). On a
+// database without team rows it equals LatestAllowancePeriod.
+func (q *queries) LatestOpenedPeriod(ctx context.Context) (string, error) {
+	var p sql.NullString
+	err := q.db.QueryRowContext(ctx, `SELECT MAX(p) FROM (
+		SELECT MAX(period) AS p FROM ledger WHERE type = 'allowance'
+		UNION ALL
+		SELECT MAX(period) FROM team_token_ledger WHERE type = 'monthly')`).Scan(&p)
+	return p.String, err
+}
+
 // CountLedger counts a user's entries of one type in a period.
 func (q *queries) CountLedger(ctx context.Context, userID int64, period, typ string) (int, error) {
 	var n int

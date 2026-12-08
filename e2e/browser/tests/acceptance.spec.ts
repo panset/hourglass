@@ -16,6 +16,8 @@ import path from "node:path";
 const MODE = process.env.E2E_MODE ?? "bundled";
 const OUT = process.env.E2E_OUT ?? path.resolve(__dirname, "..", "..", "out", MODE);
 const BASE = process.env.E2E_BASE_URL ?? "http://localhost:8080";
+const KC_PORT = process.env.E2E_KEYCLOAK_PORT ?? "8081"; // host ports can be moved, see e2e/README.md "Other host ports"
+const APP_HOST = new URL(BASE).host;
 const SIM = process.env.E2E_SIM_URL ?? "http://localhost:8990";
 const CLOCK = process.env.E2E_CLOCK_URL ?? "http://localhost:8091";
 
@@ -95,7 +97,7 @@ async function signInSSO(page: Page, who: { user: string; password: string }) {
 
 /** Fills Keycloak's form when it is shown; with a live Keycloak session it just redirects back. */
 async function finishKeycloak(page: Page, who: { user: string; password: string }) {
-  await page.waitForURL(/keycloak\.localhost:8081|localhost:8080\/(?!auth\/)/, { timeout: 60_000 });
+  await page.waitForURL((u) => u.host === `keycloak.localhost:${KC_PORT}` || (u.host === APP_HOST && !u.pathname.startsWith("/auth/")), { timeout: 60_000 });
   if (page.url().includes("keycloak.localhost")) {
     await page.locator("#username").fill(who.user);
     await page.locator("#password").fill(who.password);
@@ -125,7 +127,7 @@ async function adminSignIn(page: Page) {
  * 40 days through Keycloak's admin REST API. Hourglass itself is untouched.
  */
 async function stretchKeycloakTokenLifetime() {
-  const kc = process.env.E2E_KEYCLOAK_URL ?? "http://localhost:8081";
+  const kc = process.env.E2E_KEYCLOAK_URL ?? `http://localhost:${KC_PORT}`;
   const tok = await fetch(`${kc}/realms/master/protocol/openid-connect/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -1060,8 +1062,8 @@ test("acceptance path: sign in, approve, acquire, meter, pressure, hold limit, r
     }
     const hosts = [...origins];
     observe("browser_origins", hosts);
-    for (const o of hosts) expect([BASE, "http://keycloak.localhost:8081"]).toContain(o);
-    asserted("every browser request went to http://localhost:8080 (or Keycloak's login) - the page never called the API on another origin");
+    for (const o of hosts) expect([BASE, `http://keycloak.localhost:${KC_PORT}`]).toContain(o);
+    asserted(`every browser request went to ${BASE} (or Keycloak's login) - the page never called the API on another origin`);
   });
 
   // ---- finish

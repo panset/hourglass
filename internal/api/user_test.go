@@ -70,7 +70,10 @@ func TestLED2_MeShape(t *testing.T) {
 	e, dev, _, hid := meteringScenario(t)
 	m := uWantOK(t, e.get("/api/v1/me", &dev), 200)
 	uWantKeys(t, "me", m, "period", "period_ends_at", "balance_tokens", "allowance_tokens", "granted_tokens", "carryover_tokens",
-		"debited_tokens", "burn_per_hour_tokens", "burning", "projection", "projected_runout_at", "hold_count", "hold_limit", "enforcement", "overdrawn", "can_acquire", "cannot_acquire_reason")
+		"debited_tokens", "burn_per_hour_tokens", "burning", "projection", "projected_runout_at", "hold_count", "hold_limit", "enforcement", "overdrawn", "can_acquire", "cannot_acquire_reason",
+		// Manager roles (v1.7.0): additive.
+		"has_own_tokens", "assigned_to_you_tokens", "taken_back_from_you_tokens", "manager", "team_tokens", "latest_takeback",
+		"manager_can_take_back_allowance")
 	if m["period"] != "2026-11" || m["period_ends_at"] != "2026-12-01T00:00:00.000Z" {
 		t.Errorf("period %v ends %v", m["period"], m["period_ends_at"])
 	}

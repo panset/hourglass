@@ -22,22 +22,28 @@ type LedgerEntry struct {
 	// RollupCount is the number of raw debit rows a rolled-up debit replaced
 	// (LED-7); 0 for every other row (stored as null).
 	RollupCount int
+	// TransferID links an assignment or takeback row to its transfers row
+	// (MGR-8); nil for every other type. The schema requires it exactly for
+	// those two types.
+	TransferID *int64
 }
 
-const ledgerCols = `id, user_id, period, type, amount_mt, hold_id, actor_id, reason, created_at, rollup_count`
+const ledgerCols = `id, user_id, period, type, amount_mt, hold_id, actor_id, reason, created_at, rollup_count, transfer_id`
 
 func scanLedger(r rowScanner) (LedgerEntry, error) {
 	var (
 		e         LedgerEntry
 		hold, act sql.NullInt64
 		rollup    sql.NullInt64
+		transfer  sql.NullInt64
 		at        string
 		err       error
 	)
-	if err = r.Scan(&e.ID, &e.UserID, &e.Period, &e.Type, &e.AmountMT, &hold, &act, &e.Reason, &at, &rollup); err != nil {
+	if err = r.Scan(&e.ID, &e.UserID, &e.Period, &e.Type, &e.AmountMT, &hold, &act, &e.Reason, &at, &rollup, &transfer); err != nil {
 		return e, err
 	}
 	e.HoldID, e.ActorID, e.RollupCount = nullInt64Ptr(hold), nullInt64Ptr(act), int(rollup.Int64)
+	e.TransferID = nullInt64Ptr(transfer)
 	e.CreatedAt, err = ParseTime(at)
 	return e, err
 }
@@ -57,9 +63,10 @@ func scanLedger(r rowScanner) (LedgerEntry, error) {
 func (q *queries) AppendLedger(ctx context.Context, e LedgerEntry, currentPeriod string, now time.Time) (LedgerEntry, error) {
 	var out LedgerEntry
 	err := q.atomic(ctx, func(q *queries) error {
-		res, err := q.db.ExecContext(ctx, `INSERT INTO ledger (user_id, period, type, amount_mt, hold_id, actor_id, reason, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			e.UserID, e.Period, e.Type, e.AmountMT, nullInt(e.HoldID), nullInt(e.ActorID), e.Reason, FormatTime(now))
+		res, err := q.db.ExecContext(ctx, `INSERT INTO ledger (user_id, period, type, amount_mt, hold_id, actor_id, reason, created_at, transfer_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			e.UserID, e.Period, e.Type, e.AmountMT, nullInt(e.HoldID), nullInt(e.ActorID), e.Reason, FormatTime(now),
+			nullInt(e.TransferID))
 		if err != nil {
 			return mapErr(err)
 		}
