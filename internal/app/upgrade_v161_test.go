@@ -132,13 +132,13 @@ func TestUPG4_ApplicationStartsOnV161DatabaseMigratesAndRestartsClean(t *testing
 	if err := r.stop(); err != nil {
 		t.Fatal(err)
 	}
-	if v := schemaVersion(t, db); v < 10 || v != store.SchemaVersion() {
-		t.Fatalf("schema version %d after the start, want 10 (store.SchemaVersion() %d)", v, store.SchemaVersion())
+	if v := schemaVersion(t, db); v != 11 || v != store.SchemaVersion() {
+		t.Fatalf("schema version %d after the start, want 11 (store.SchemaVersion() %d)", v, store.SchemaVersion())
 	}
 	mig := dumpTables(t, db, nil)
-	if len(mig.rows["schema_migrations"]) != len(before.rows["schema_migrations"])+2 {
-		t.Errorf("schema_migrations has %d rows after the start, want %d: two migrations should be applied",
-			len(mig.rows["schema_migrations"]), len(before.rows["schema_migrations"])+2)
+	if len(mig.rows["schema_migrations"]) != len(before.rows["schema_migrations"])+3 {
+		t.Errorf("schema_migrations has %d rows after the start, want %d: three migrations should be applied",
+			len(mig.rows["schema_migrations"]), len(before.rows["schema_migrations"])+3)
 	}
 	h, _ := sql.Open("sqlite", "file:"+db+"?mode=ro")
 	var ic string
@@ -282,8 +282,8 @@ func TestUPG4_OpenKeepsEveryRowRoleBalanceAndSetting(t *testing.T) {
 					t.Errorf("schema_migrations: the row %q of v1.6.1 is gone or changed", x)
 				}
 			}
-			if len(got) != len(want)+2 {
-				t.Errorf("schema_migrations has %d rows, want %d", len(got), len(want)+2)
+			if len(got) != len(want)+3 {
+				t.Errorf("schema_migrations has %d rows, want %d", len(got), len(want)+3)
 			}
 			continue
 		}
@@ -315,8 +315,8 @@ func TestUPG4_OpenKeepsEveryRowRoleBalanceAndSetting(t *testing.T) {
 				t.Errorf("ledger columns %v, want v1.6.1's plus transfer_id", cols)
 			}
 		} else if tb == "holds" {
-			if !reflect.DeepEqual(cols, append(append([]string{}, old...), "transfer_to")) {
-				t.Errorf("holds columns %v, want v1.6.1's plus transfer_to", cols)
+			if !reflect.DeepEqual(cols, append(append([]string{}, old...), "transfer_to", "offer_version", "previous_hold_id", "setup_acquired_at")) {
+				t.Errorf("holds columns %v, want v1.6.1's plus transfer_to, offer_version, previous_hold_id and setup_acquired_at", cols)
 			}
 		} else if !reflect.DeepEqual(cols, old) {
 			t.Errorf("table %s columns %v, were %v", tb, cols, old)

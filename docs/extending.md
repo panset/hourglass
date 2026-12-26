@@ -476,7 +476,7 @@ Hooks receive every event. `hourglass.EventTypes()` returns the list in this ord
 Notes on the table:
 
 - `balance.low` and `balance.overdrawn` can both fire on the same debit. `balance.low` never fires when the allowance is zero.
-- A transfer keeps the deployment in place. After the usual `hold.acquiring` veto check, a successful handoff emits only `hold.transferred`. Use its new hold ID for future release requests. The original acquisition time still anchors the grace period.
+- A transfer keeps the deployment in place. After the usual `hold.acquiring` veto check, a successful handoff emits only `hold.transferred`. Use its new hold ID for future release requests. The portal and event payloads show when the new owner took over. In the poll snapshot, `AcquiredAt` remains the start of uninterrupted use so that transfers cannot extend the policy's grace period. For an already metered setup, the collector applies the poll's rate to each owner's share of the interval.
 - `hold.released` carries `reason` as an empty string when a user releases their own hold, and also when the poll completes a pending release.
 - `hold.releasing` fires once per hold, when `release_requested_at` is first set; a repeat click changes nothing and fires nothing. A pending release cannot be cancelled. If no poll has succeeded since the process started, or the last successful poll did not report the setup, a user's release is immediate and only `hold.released` fires.
 - The `release_requires_teardown` setting no longer refuses a release (the `still_deployed` error is gone). It decides whether a release of a still-deployed setup is pending (the default) or immediate. See [Deploying](deploying.md#settings-stored-in-the-database).

@@ -492,7 +492,9 @@ export interface paths {
          * Offer, accept or cancel a setup ownership transfer
          * @description The owner offers an active hold by the recipient's sign-in email.
          *     Only that recipient may accept, subject to the usual acquisition
-         *     checks. Either party can cancel. No transfer during release.
+         *     checks. Either party can cancel. Acceptance and cancellation require
+         *     the offer_version from the setups list. A replaced offer returns 409.
+         *     No transfer during release. Charges are split at acceptance time.
          *     Acceptance keeps deployment and metering continuous. Refresh the
          *     setups list for the new hold ID. No infrastructure changes.
          *
@@ -1800,6 +1802,11 @@ export interface components {
             action: "offer" | "accept" | "cancel";
             /** @description Required only for an offer. */
             email?: string;
+            /**
+             * Format: int64
+             * @description Required on accept and cancel. Scoped to the hold.
+             */
+            offer_version?: number;
         };
         Holder: {
             /** Format: int64 */
@@ -1813,6 +1820,11 @@ export interface components {
             balance_tokens: components["schemas"]["Tokens"];
             overdrawn: boolean;
             is_you: boolean;
+            /**
+             * Format: int64
+             * @description Pending offer version visible only to the owner and recipient.
+             */
+            offer_version?: number;
             /** @description Recipient display name visible only to the owner of a pending offer. */
             transfer_to?: string;
             /** @description Only sent to the invited recipient. */

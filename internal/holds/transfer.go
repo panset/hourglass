@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/panset/hourglass/internal/store"
 	"github.com/panset/hourglass/pkg/hourglass"
@@ -16,13 +17,16 @@ import (
 // Transfer never lets a holder assign charges unilaterally. The owner
 // offers to one account, either party can cancel, and only that account
 // can accept. Pending offers do not reserve capacity for the recipient.
-func (s *Service) Transfer(ctx context.Context, actor, id int64, action, email string) error {
+func (s *Service) Transfer(ctx context.Context, actor, id int64, action, email string, version int64) error {
 	email = strings.TrimSpace(email)
 	if action != "offer" && email != "" {
 		return refuse(CodeValidation, "Provide an email only when offering a transfer.")
 	}
+	if action == "offer" && version != 0 {
+		return refuse(CodeValidation, "Do not send an offer version when creating an offer.")
+	}
 	if action == "accept" {
-		return s.acceptTransfer(ctx, actor, id)
+		return s.acceptTransfer(ctx, actor, id, version)
 	}
 	return s.d.Store.Tx(ctx, func(tx *store.Tx) error {
 		h, err := transferHold(ctx, tx, id)
@@ -36,6 +40,9 @@ func (s *Service) Transfer(ctx context.Context, actor, id int64, action, email s
 		case "cancel":
 			if h.TransferTo == nil {
 				return refuse(CodeConflict, "There is no pending transfer.")
+			}
+			if err := checkOffer(h, version); err != nil {
+				return err
 			}
 			return tx.SetTransferRecipient(ctx, id, nil)
 		case "offer":
@@ -90,7 +97,17 @@ func transferHold(ctx context.Context, tx *store.Tx, id int64) (Hold, error) {
 	return h, nil
 }
 
-func (s *Service) acceptTransfer(ctx context.Context, actor, id int64) error {
+func checkOffer(h Hold, version int64) error {
+	if version <= 0 {
+		return refuse(CodeValidation, "An offer version is required.")
+	}
+	if h.OfferVersion != version {
+		return refuse(CodeConflict, "This offer has changed. Review the latest transfer on the Setups page.")
+	}
+	return nil
+}
+
+func (s *Service) acceptTransfer(ctx context.Context, actor, id, version int64) error {
 	var prev, next Hold
 	var user *hourglass.User
 	var setup *hourglass.Setup
@@ -104,6 +121,9 @@ func (s *Service) acceptTransfer(ctx context.Context, actor, id int64) error {
 		}
 		if h.TransferTo == nil || *h.TransferTo != actor {
 			return refuse(CodeForbidden, "This transfer is not available to you.")
+		}
+		if err := checkOffer(h, version); err != nil {
+			return err
 		}
 		u, err := tx.GetUser(ctx, actor)
 		if err != nil {
@@ -132,22 +152,23 @@ func (s *Service) acceptTransfer(ctx context.Context, actor, id int64) error {
 	if err := s.d.Store.Tx(ctx, check); err != nil {
 		return err
 	}
-	if err := s.vetoAcquire(ctx, user, setup, s.d.Clock.Now(), prev.AcquiredAt); err != nil {
+	if err := s.vetoAcquire(ctx, user, setup, s.d.Clock.Now()); err != nil {
 		return err
 	}
 
-	now := s.d.Clock.Now()
+	var now time.Time
 	err := s.d.Store.Tx(ctx, func(tx *store.Tx) error {
 		if err := check(tx); err != nil {
 			return err
 		}
+		now = s.d.Clock.Now().UTC().Truncate(time.Millisecond)
 		// Separate hold IDs preserve history and make stale release requests
 		// harmless. No reader can observe the setup free between owners.
 		if err := tx.ReleaseHold(ctx, id, &prev.UserID, "Ownership transferred", now); err != nil {
 			return err
 		}
 		var err error
-		next, err = tx.ContinueHold(ctx, prev, actor)
+		next, err = tx.ContinueHold(ctx, prev, actor, now)
 		if err != nil {
 			return err
 		}

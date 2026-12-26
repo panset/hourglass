@@ -833,6 +833,7 @@ func (a *API) getPressure(w http.ResponseWriter, r *http.Request) {
 // ---- GET /api/v1/setups ----
 
 type holderJSON struct {
+	OfferVersion    int64   `json:"offer_version,omitempty"`
 	TransferTo      string  `json:"transfer_to,omitempty"`
 	TransferOffered bool    `json:"transfer_offered,omitempty"`
 	UserID          int64   `json:"user_id"`
@@ -1019,6 +1020,9 @@ func (a *API) listSetups(w http.ResponseWriter, r *http.Request) {
 				Over: hu.BalanceMT <= 0, IsYou: h.UserID == u.ID,
 				ReleaseRequestedAt: tsPtr(h.ReleaseRequestedAt)}
 			if h.TransferTo != nil {
+				if h.UserID == u.ID || *h.TransferTo == u.ID {
+					v.Holder.OfferVersion = h.OfferVersion
+				}
 				if h.UserID == u.ID {
 					v.Holder.TransferTo = userDisplayName(holders[*h.TransferTo])
 				}
@@ -1116,8 +1120,9 @@ func (a *API) transferHold(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Action string `json:"action"`
-		Email  string `json:"email"`
+		Action       string `json:"action"`
+		Email        string `json:"email"`
+		OfferVersion int64  `json:"offer_version"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -1126,7 +1131,7 @@ func (a *API) transferHold(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errors.New("api: holds service is not configured"))
 		return
 	}
-	if err := a.d.Holds.Transfer(r.Context(), u.ID, id, req.Action, req.Email); err != nil {
+	if err := a.d.Holds.Transfer(r.Context(), u.ID, id, req.Action, req.Email, req.OfferVersion); err != nil {
 		a.writeError(w, r, err)
 		return
 	}

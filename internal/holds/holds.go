@@ -208,7 +208,7 @@ func (s *Service) Acquire(ctx context.Context, userID, setupID int64) (Hold, err
 	}
 	now := s.d.Clock.Now()
 	hu, hs := hgUser(u, roles), hgSetup(setup)
-	if err := s.vetoAcquire(ctx, hu, hs, now, now); err != nil {
+	if err := s.vetoAcquire(ctx, hu, hs, now); err != nil {
 		return Hold{}, err
 	}
 
@@ -258,10 +258,10 @@ func checkCapacity(ctx context.Context, st interface {
 	return cfg.MaxHoldsPerUser, nil
 }
 
-func (s *Service) vetoAcquire(ctx context.Context, hu *hourglass.User, hs *hourglass.Setup, now, acquiredAt time.Time) error {
+func (s *Service) vetoAcquire(ctx context.Context, hu *hourglass.User, hs *hourglass.Setup, now time.Time) error {
 	if s.d.Events != nil {
 		err := s.d.Events.Veto(ctx, hourglass.Event{Type: hourglass.EventHoldAcquiring, Time: now, User: hu, Setup: hs,
-			Hold: &hourglass.Hold{SetupName: hs.Name, UserID: hu.ID, AcquiredAt: acquiredAt}})
+			Hold: &hourglass.Hold{SetupName: hs.Name, UserID: hu.ID, AcquiredAt: now}})
 		if err != nil {
 			var ve *events.VetoError
 			if errors.As(err, &ve) {

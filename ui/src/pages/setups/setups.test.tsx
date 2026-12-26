@@ -313,7 +313,7 @@ describe("Setups page", () => {
     let offered = false;
     const { calls } = mockApi(routes({
       "GET /api/v1/setups": () => list({}, setups.map((s) => s.id === 4 && offered
-        ? { ...s, holder: { ...s.holder!, transfer_to: "Sam Lee" } } : s)),
+        ? { ...s, holder: { ...s.holder!, transfer_to: "Sam Lee", offer_version: 3 } } : s)),
       "POST /api/v1/holds/94/transfer": () => {
         offered = !offered;
         return new Response(null, { status: 204 });
@@ -328,14 +328,14 @@ describe("Setups page", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel transfer" }));
     expect(await screen.findByRole("button", { name: "Transfer" })).toBeInTheDocument();
     const posts = calls.filter((c) => c.method === "POST");
-    expect(posts.map((p) => p.body)).toEqual([{ action: "offer", email: "sam@example.test" }, { action: "cancel" }]);
+    expect(posts.map((p) => p.body)).toEqual([{ action: "offer", email: "sam@example.test" }, { action: "cancel", offer_version: 3 }]);
     expect(posts.every((p) => p.url === "/api/v1/holds/94/transfer" && p.headers.get("X-CSRF-Token") === "csrf-dana")).toBe(true);
   });
 
   it.each(["accept", "cancel"])("HOLD-10 reviews the cost before responding with %s", async (action) => {
     const { calls } = mockApi(routes({
       "GET /api/v1/setups": list({}, setups.map((s) => s.id === 1
-        ? { ...s, holder: { ...s.holder!, transfer_offered: true } } : s)),
+        ? { ...s, holder: { ...s.holder!, transfer_offered: true, offer_version: 2 } } : s)),
       "POST /api/v1/holds/91/transfer": () => new Response(null, { status: 204 }),
     }));
     mount();
@@ -344,7 +344,28 @@ describe("Setups page", () => {
     expect(calls.some((c) => c.method === "POST")).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: action === "accept" ? "Accept transfer" : "Decline" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ action });
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ action, offer_version: 2 });
+  });
+
+  it("HOLD-10 a refreshed price follows the offer but a new offer invalidates the dialog", async () => {
+    let version = 1;
+    let now = 8;
+    const { calls } = mockApi(routes({
+      "GET /api/v1/setups": () => list({}, setups.map((s) => s.id === 1
+        ? { ...s, cost_per_hour_tokens: { now, at_peak: 12 },
+            holder: { ...s.holder!, transfer_offered: true, offer_version: version } } : s)),
+    }));
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Review transfer for setup-01" }));
+    now = 6;
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("6.0 tokens / h"));
+    version++;
+    fireEvent.focus(window);
+    const dialog = await screen.findByRole("dialog", { name: "Transfer changed" });
+    expect(within(dialog).queryByRole("button", { name: "Accept transfer" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Decline" })).toBeNull();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
   it("HOLD-2 Release on own hold posts to its hold id and says Released on a 200", async () => {

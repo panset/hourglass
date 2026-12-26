@@ -271,8 +271,8 @@ func TestUPG4_Migration0009FromVersion8KeepsEveryRow(t *testing.T) {
 	for tb, want := range before {
 		got := after[tb]
 		if tb == "schema_migrations" {
-			if len(got) != len(want)+2 {
-				t.Errorf("schema_migrations: %d rows, want %d", len(got), len(want)+2)
+			if len(got) != len(want)+3 {
+				t.Errorf("schema_migrations: %d rows, want %d", len(got), len(want)+3)
 			}
 			continue
 		}
@@ -434,8 +434,8 @@ func TestUPG4_Migration0009OnV161Fixture(t *testing.T) {
 	after := dumpRows(t, s.sqldb, beforeCols)
 	for tb, want := range before {
 		if tb == "schema_migrations" {
-			if len(after[tb]) != len(want)+2 {
-				t.Errorf("schema_migrations: %d rows, want %d", len(after[tb]), len(want)+2)
+			if len(after[tb]) != len(want)+3 {
+				t.Errorf("schema_migrations: %d rows, want %d", len(after[tb]), len(want)+3)
 			}
 			continue
 		}

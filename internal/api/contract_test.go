@@ -537,6 +537,19 @@ func newWorld(t *testing.T) *world {
 	return w
 }
 
+func TestHOLD10_StaleDialogCannotCancelReplacement(t *testing.T) {
+	w := newWorld(t)
+	path := fmt.Sprintf("/api/v1/holds/%d/transfer", w.holdA)
+	w.must(204, "POST", path, &w.devA, `{"action":"offer","email":"dev-b@example.test"}`)
+	w.must(204, "POST", path, &w.devB, `{"action":"cancel","offer_version":1}`)
+	w.must(204, "POST", path, &w.devA, `{"action":"offer","email":"boss@example.test"}`)
+	w.must(400, "POST", path, &w.devA, `{"action":"cancel"}`)
+	w.must(400, "POST", path, &w.adm, `{"action":"accept"}`)
+	w.must(409, "POST", path, &w.devA, `{"action":"cancel","offer_version":1}`)
+	w.must(409, "POST", path, &w.adm, `{"action":"accept","offer_version":1}`)
+	w.must(204, "POST", path, &w.adm, `{"action":"accept","offer_version":2}`)
+}
+
 func TestHOLD10_TransferPreservesDeploymentAndMovesFutureDebits(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
@@ -546,19 +559,22 @@ func TestHOLD10_TransferPreservesDeploymentAndMovesFutureDebits(t *testing.T) {
 		rows := w.must(200, "GET", "/api/v1/setups", viewer, "")["setups"].([]any)
 		holder := rows[0].(map[string]any)["holder"].(map[string]any)
 		_, sent := holder["transfer_to"]
+		if (holder["offer_version"] == float64(1)) != (viewer != &w.adm) {
+			t.Fatalf("wrong offer version for %s: %v", viewer.user.Name, holder)
+		}
 		if sent != (viewer == &w.devA) || (holder["transfer_offered"] == true) != (viewer == &w.devB) {
 			t.Fatalf("wrong offer visibility for %s: %v", viewer.user.Name, holder)
 		}
 	}
-	w.must(403, "POST", path, &w.adm, `{"action":"accept"}`)
-	w.must(204, "POST", path, &w.devB, `{"action":"accept"}`)
+	w.must(403, "POST", path, &w.adm, `{"action":"accept","offer_version":1}`)
+	w.must(204, "POST", path, &w.devB, `{"action":"accept","offer_version":1}`)
 	old, err := w.st.GetHold(ctx, w.holdA)
 	if err != nil || old.ReleasedAt == nil || old.UserID != w.devA.user.ID || old.MeteringStartedAt == nil || old.DeployedAt == nil {
 		t.Fatalf("previous hold: %+v %v", old, err)
 	}
 	next, err := w.st.ActiveHoldForSetup(ctx, w.setupA)
 	if err != nil || next.UserID != w.devB.user.ID || next.MeteringStartedAt == nil || next.DeployedAt == nil ||
-		!next.MeteringStartedAt.Equal(*old.MeteringStartedAt) || !next.DeployedAt.Equal(*old.DeployedAt) {
+		!next.AcquiredAt.Equal(*old.ReleasedAt) || !next.MeteringStartedAt.Equal(next.AcquiredAt) || !next.DeployedAt.Equal(*old.DeployedAt) {
 		t.Fatalf("new hold: %+v %v", next, err)
 	}
 	balance := func(s sess) int64 {
@@ -598,7 +614,7 @@ func TestUI2_ContractResponsesMatchSchemas(t *testing.T) {
 	w.must(204, "POST", transfer, &w.devA, `{"action":"offer","email":"dev-b@example.test"}`)
 	w.status(w.get("/api/v1/setups", &w.devB), 200)
 	w.status(w.get("/api/v1/setups", &w.devA), 200)
-	w.must(204, "POST", transfer, &w.devA, `{"action":"cancel"}`)
+	w.must(204, "POST", transfer, &w.devA, `{"action":"cancel","offer_version":1}`)
 
 	// Success responses, with data, as each kind of user.
 	for _, s := range []*sess{&w.devA, &w.devB, &w.adm} {

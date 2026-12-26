@@ -3,6 +3,7 @@
 package holds
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -11,6 +12,41 @@ import (
 	"github.com/panset/hourglass/internal/store"
 	"github.com/panset/hourglass/pkg/hourglass"
 )
+
+type duringVeto struct {
+	*recorder
+	run func()
+}
+
+func (d duringVeto) Veto(context.Context, hourglass.Event) error {
+	d.run()
+	return nil
+}
+
+func TestHOLD10_ReplacementDuringVetoNeedsFreshConsent(t *testing.T) {
+	e, h, to := transferFixture(t)
+	offer := func() {
+		if err := e.svc.Transfer(bg, h.UserID, h.ID, "offer", "target@example.test", 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	offer()
+	e.build(duringVeto{e.rec, func() {
+		if err := e.svc.Transfer(bg, h.UserID, h.ID, "cancel", "", 1); err != nil {
+			t.Fatal(err)
+		}
+		offer() // same recipient and timestamp, different offer
+	}})
+	wantCode(t, e.svc.Transfer(bg, to, h.ID, "accept", "", 1), CodeConflict)
+	current, err := e.st.ActiveHoldForSetup(bg, h.SetupID)
+	if err != nil || current.ID != h.ID || current.OfferVersion != 2 || current.TransferTo == nil || *current.TransferTo != to {
+		t.Fatalf("replacement was consumed: %+v %v", current, err)
+	}
+	e.build(e.rec)
+	if err := e.svc.Transfer(bg, to, h.ID, "accept", "", 2); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func transferFixture(t *testing.T) (*env, Hold, int64) {
 	t.Helper()
@@ -32,8 +68,16 @@ func transferFixture(t *testing.T) (*env, Hold, int64) {
 func TestHOLD10_ConsentAndCancellation(t *testing.T) {
 	e, h, to := transferFixture(t)
 	other := e.user("other", 100, store.RoleAdmin)
+	var version int64
 	act := func(actor int64, action, email string) error {
-		return e.svc.Transfer(bg, actor, h.ID, action, email)
+		if action == "offer" {
+			err := e.svc.Transfer(bg, actor, h.ID, action, email, 0)
+			if err == nil {
+				version++
+			}
+			return err
+		}
+		return e.svc.Transfer(bg, actor, h.ID, action, email, version)
 	}
 	for _, addr := range []string{"", "owner@example.test", "absent@example.test"} {
 		wantCode(t, act(h.UserID, "offer", addr), CodeValidation)
@@ -59,10 +103,10 @@ func TestHOLD10_ConsentAndCancellation(t *testing.T) {
 
 func TestHOLD10_AcceptRechecksLimitsAndVeto(t *testing.T) {
 	e, h, to := transferFixture(t)
-	if err := e.svc.Transfer(bg, h.UserID, h.ID, "offer", "target@example.test"); err != nil {
+	if err := e.svc.Transfer(bg, h.UserID, h.ID, "offer", "target@example.test", 0); err != nil {
 		t.Fatal(err)
 	}
-	accept := func() error { return e.svc.Transfer(bg, to, h.ID, "accept", "") }
+	accept := func() error { return e.svc.Transfer(bg, to, h.ID, "accept", "", 1) }
 	if err := e.st.SetUserRoles(bg, to, []string{store.RoleManager}); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +139,7 @@ func TestHOLD10_AcceptRechecksLimitsAndVeto(t *testing.T) {
 		t.Fatal(err)
 	}
 	next, err := e.st.ActiveHoldForSetup(bg, h.SetupID)
-	if err != nil || next.UserID != to || next.TransferTo != nil || !next.AcquiredAt.Equal(h.AcquiredAt) || next.MeteringStartedAt != nil {
+	if err != nil || next.UserID != to || next.TransferTo != nil || !next.AcquiredAt.Equal(e.clk.Now()) || !next.SetupAcquiredAt.Equal(h.AcquiredAt) || next.MeteringStartedAt != nil {
 		t.Fatalf("grace period changed: %+v %v", next, err)
 	}
 	wantCode(t, accept(), CodeConflict)
@@ -117,7 +161,7 @@ func TestHOLD10_AcceptRechecksLimitsAndVeto(t *testing.T) {
 
 func TestHOLD10_ConcurrentAcceptOnlyCommitsOnce(t *testing.T) {
 	e, h, to := transferFixture(t)
-	if err := e.svc.Transfer(bg, h.UserID, h.ID, "offer", "target@example.test"); err != nil {
+	if err := e.svc.Transfer(bg, h.UserID, h.ID, "offer", "target@example.test", 0); err != nil {
 		t.Fatal(err)
 	}
 	results := make(chan error, 2)
@@ -125,7 +169,7 @@ func TestHOLD10_ConcurrentAcceptOnlyCommitsOnce(t *testing.T) {
 	for range 2 {
 		go func() {
 			<-start
-			results <- e.svc.Transfer(bg, to, h.ID, "accept", "")
+			results <- e.svc.Transfer(bg, to, h.ID, "accept", "", 1)
 		}()
 	}
 	close(start)
@@ -149,13 +193,13 @@ func TestHOLD10_PendingReleaseCancelsOffer(t *testing.T) {
 	e, h, to := transferFixture(t)
 	e.cfg(func(s *settings.Settings) { s.ReleaseRequiresTeardown = true })
 	e.poll.reported = map[string]bool{"shared": true}
-	if err := e.svc.Transfer(bg, h.UserID, h.ID, "offer", "target@example.test"); err != nil {
+	if err := e.svc.Transfer(bg, h.UserID, h.ID, "offer", "target@example.test", 0); err != nil {
 		t.Fatal(err)
 	}
 	got, err := e.svc.Release(bg, h.UserID, h.ID, ReleaseOpts{})
 	if err != nil || !Pending(got) || got.TransferTo != nil {
 		t.Fatalf("pending hold: %+v %v", got, err)
 	}
-	wantCode(t, e.svc.Transfer(bg, to, h.ID, "accept", ""), CodeConflict)
-	wantCode(t, e.svc.Transfer(bg, h.UserID, h.ID, "offer", "target@example.test"), CodeConflict)
+	wantCode(t, e.svc.Transfer(bg, to, h.ID, "accept", "", 1), CodeConflict)
+	wantCode(t, e.svc.Transfer(bg, h.UserID, h.ID, "offer", "target@example.test", 0), CodeConflict)
 }

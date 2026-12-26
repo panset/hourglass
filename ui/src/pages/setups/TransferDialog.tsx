@@ -9,7 +9,7 @@ import type { Setup } from "../usage/holdApi";
 type Transfer = components["schemas"]["HoldTransfer"];
 
 interface Props {
-  setup: Setup;
+  setup?: Setup;
   block?: string;
   onClose: () => void;
   reload: () => void;
@@ -20,7 +20,15 @@ export function TransferDialog({ setup, block, onClose, reload }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const toast = useToast();
-  const holder = setup.holder!;
+  if (!setup?.holder) {
+    return (
+      <Modal open title="Transfer changed" onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
+        <p>This transfer is no longer current. Check the Setups page for the latest offer.</p>
+      </Modal>
+    );
+  }
+  const holder = setup.holder;
+  const name = setup.name;
   const incoming = holder.transfer_offered;
   const offering = holder.is_you && !holder.transfer_to;
   const { now, at_peak: peak } = setup.cost_per_hour_tokens;
@@ -33,7 +41,7 @@ export function TransferDialog({ setup, block, onClose, reload }: Props) {
       const message = request.action === "offer" ? "Transfer offered"
         : request.action === "accept" ? "Ownership accepted"
         : incoming ? "Transfer declined" : "Transfer cancelled";
-      toast.push(`${message} for ${setup.name}.`, "success");
+      toast.push(`${message} for ${name}.`, "success");
       onClose();
       reload();
     } catch (e) {
@@ -59,11 +67,12 @@ export function TransferDialog({ setup, block, onClose, reload }: Props) {
           ) : (
             <>
               {incoming ? (
-                <Button variant="primary" disabled={busy || !!block} onClick={() => void submit({ action: "accept" })}>
+                <Button variant="primary" disabled={busy || !!block || !holder.offer_version}
+                  onClick={() => void submit({ action: "accept", offer_version: holder.offer_version })}>
                   Accept transfer
                 </Button>
               ) : null}
-              <Button disabled={busy} onClick={() => void submit({ action: "cancel" })}>
+              <Button disabled={busy || !holder.offer_version} onClick={() => void submit({ action: "cancel", offer_version: holder.offer_version })}>
                 {incoming ? "Decline" : "Cancel transfer"}
               </Button>
             </>

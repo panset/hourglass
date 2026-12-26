@@ -472,6 +472,9 @@ func (c *Collector) poll(ctx context.Context, t time.Time, runID int64) (*result
 			users[h.UserID] = u
 		}
 		hh := toHold(h, si.row.Name)
+		// A policy's start_after clock belongs to the uninterrupted reservation,
+		// even though the portal shows time held by the current owner only.
+		hh.AcquiredAt = h.SetupAcquiredAt
 		snap.Holds = append(snap.Holds, hh)
 		holds = append(holds, &holdInfo{row: h, setup: si,
 			state: hourglass.HoldState{Hold: hh, Setup: si.state, User: u, Allocation: allocationFor(si)}})
@@ -529,9 +532,6 @@ func (c *Collector) poll(ctx context.Context, t time.Time, runID int64) (*result
 	for name := range reported {
 		res.view.Resources[name] = true
 	}
-	for _, h := range holds {
-		res.view.Decisions[h.row.ID] = h.decision
-	}
 	for _, si := range setups {
 		if allocationFor(si) != nil {
 			res.seen[si.row.Name] = t
@@ -552,14 +552,13 @@ func (c *Collector) poll(ctx context.Context, t time.Time, runID int64) (*result
 			c.log.Warn("outage: gap not charged", "from", prev, "to", t)
 		}
 		for _, h := range holds {
-			evs, debited, err := c.applyHold(ctx, tx, h, t, smoothed, mult, elapsed, allocationFor(h.setup) != nil)
+			evs, debits, err := c.applyHold(ctx, tx, h, t, smoothed, mult, elapsed, allocationFor(h.setup) != nil)
 			if err != nil {
 				return fmt.Errorf("hold %d: %w", h.row.ID, err)
 			}
 			res.events = append(res.events, evs...)
-			if debited {
-				res.debits++
-			}
+			res.debits += debits
+			res.view.Decisions[h.row.ID] = h.decision
 		}
 		// HOLD-7: after metering, complete every pending release whose setup
 		// is no longer reported. Only a successful poll gets here (HOLD-9).
@@ -586,13 +585,34 @@ func (c *Collector) poll(ctx context.Context, t time.Time, runID int64) (*result
 // applyHold writes one hold's part of the poll inside tx and returns the
 // events to emit after commit (metering_started, deployed, balance events).
 func (c *Collector) applyHold(ctx context.Context, tx *store.Tx, h *holdInfo, t time.Time,
-	pressure, mult float64, elapsed time.Duration, reportedNow bool) ([]hourglass.Event, bool, error) {
+	pressure, mult float64, elapsed time.Duration, reportedNow bool) ([]hourglass.Event, int, error) {
 	cur, err := tx.GetHold(ctx, h.row.ID) // fresh: may have been released or advanced meanwhile
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
-	if cur.ReleasedAt != nil {
-		return nil, false, nil // released since the read; nothing after release is charged
+	// Extensions run outside this transaction. A transfer during that time
+	// changed the active ID but did not end this reservation. Follow only
+	// explicit links so a separate release and re-acquire never gets billed.
+	for cur.ReleasedAt != nil {
+		cur, err = tx.Successor(ctx, cur.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, 0, nil
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	if cur.ID != h.row.ID {
+		u, err := tx.GetUser(ctx, cur.UserID)
+		if err != nil {
+			return nil, 0, err
+		}
+		roles, err := tx.GetUserRoles(ctx, cur.UserID)
+		if err != nil {
+			return nil, 0, err
+		}
+		h.row = cur
+		h.state.User = hourglass.User{ID: u.ID, Username: u.Username, Email: u.Email, Name: u.Name, Roles: roles}
 	}
 	hold := toHold(cur, h.setup.row.Name)
 	setup := h.setup.state.Setup
@@ -604,7 +624,7 @@ func (c *Collector) applyHold(ctx context.Context, tx *store.Tx, h *holdInfo, t 
 	var started, deployed bool
 	if c.d.Provider != nil && reportedNow && cur.DeployedAt == nil {
 		if deployed, err = tx.SetDeployed(ctx, cur.ID, t); err != nil {
-			return nil, false, fmt.Errorf("set deployed: %w", err)
+			return nil, 0, fmt.Errorf("set deployed: %w", err)
 		}
 		if deployed {
 			tt := t
@@ -612,7 +632,7 @@ func (c *Collector) applyHold(ctx context.Context, tx *store.Tx, h *holdInfo, t 
 		}
 	}
 	var balanceEvents []hourglass.Event
-	debited := false
+	debits := 0
 	if d := h.decision; d.Meter {
 		// The debit uses the resolved weight; a policy's weight above 0
 		// replaces it for this hold and poll. rule_selector is set only when
@@ -624,31 +644,24 @@ func (c *Collector) applyHold(ctx context.Context, tx *store.Tx, h *holdInfo, t 
 		if source == weights.SourceRule {
 			selector = h.setup.weight.RuleSelector
 		}
-		var debit int64
 		if cur.MeteringStartedAt == nil {
-			if started, err = tx.SetMeteringStarted(ctx, cur.ID, t); err != nil {
-				return nil, false, fmt.Errorf("set metering started: %w", err)
+			elapsed = 0 // the first metered sample is free
+			start := t
+			if cur.PreviousHoldID != nil && cur.AcquiredAt.After(t) {
+				start = cur.AcquiredAt
+			}
+			if started, err = tx.SetMeteringStarted(ctx, cur.ID, start); err != nil {
+				return nil, 0, fmt.Errorf("set metering started: %w", err)
 			}
 			if started {
-				tt := t
-				hold.MeteringStartedAt = &tt
+				hold.MeteringStartedAt = &start
 			}
-		} else {
-			debit = metering.DebitMT(weight, mult, elapsed)
 		}
-		inserted, err := tx.InsertUsageSample(ctx, store.UsageSample{HoldID: cur.ID, PolledAt: t, Weight: weight,
-			RuleSelector: selector, Pressure: pressure, Multiplier: mult, DebitMT: debit, Reason: d.Reason,
+		balanceEvents, debits, err = c.billOwners(ctx, tx, cur, elapsed, store.UsageSample{PolledAt: t, Weight: weight,
+			RuleSelector: selector, Pressure: pressure, Multiplier: mult, Reason: d.Reason,
 			WeightSource: string(source)})
 		if err != nil {
-			return nil, false, fmt.Errorf("usage sample: %w", err)
-		}
-		if inserted && debit > 0 { // already present: this poll was charged before (MET-5)
-			cx, err := c.d.Ledger.DebitTx(tx, cur.UserID, cur.ID, debit, t)
-			if err != nil {
-				return nil, false, fmt.Errorf("ledger debit: %w", err)
-			}
-			balanceEvents = cx.Events
-			debited = true
+			return nil, 0, err
 		}
 	}
 	var evs []hourglass.Event
@@ -658,7 +671,53 @@ func (c *Collector) applyHold(ctx context.Context, tx *store.Tx, h *holdInfo, t 
 	if deployed {
 		evs = append(evs, event(hourglass.EventHoldDeployed))
 	}
-	return append(evs, balanceEvents...), debited, nil
+	return append(evs, balanceEvents...), debits, nil
+}
+
+// billOwners splits one poll's charge at each acceptance in the interval.
+// Subtract rounded cumulative amounts so the shares always sum to MET-3's
+// original debit. Only handoffs since the last successful poll need a read.
+func (c *Collector) billOwners(ctx context.Context, tx *store.Tx, cur store.Hold, elapsed time.Duration, sample store.UsageSample) ([]hourglass.Event, int, error) {
+	from := sample.PolledAt.Add(-elapsed)
+	owners := []store.Hold{cur}
+	for cur.PreviousHoldID != nil && cur.AcquiredAt.After(from) {
+		prev, err := tx.GetHold(ctx, *cur.PreviousHoldID)
+		if err != nil {
+			return nil, 0, err
+		}
+		owners = append(owners, prev)
+		cur = prev
+	}
+	var events []hourglass.Event
+	var billed int64
+	debits := 0
+	for i := len(owners) - 1; i >= 0; i-- {
+		h := owners[i]
+		until := elapsed
+		if i > 0 {
+			until = min(elapsed, owners[i-1].AcquiredAt.Sub(from))
+		}
+		if h.PreviousHoldID != nil && h.AcquiredAt.After(sample.PolledAt) {
+			continue // a handoff completed after this poll's cutoff
+		}
+		total := metering.DebitMT(sample.Weight, sample.Multiplier, until)
+		sample.HoldID, sample.DebitMT = h.ID, total-billed
+		billed = total
+		inserted, err := tx.InsertUsageSample(ctx, sample)
+		if err != nil {
+			return nil, 0, fmt.Errorf("usage sample: %w", err)
+		}
+		if !inserted || sample.DebitMT == 0 {
+			continue // idempotent on (hold_id, polled_at), including retries
+		}
+		cx, err := c.d.Ledger.DebitTx(tx, h.UserID, h.ID, sample.DebitMT, sample.PolledAt)
+		if err != nil {
+			return nil, 0, fmt.Errorf("ledger debit: %w", err)
+		}
+		events = append(events, cx.Events...)
+		debits++
+	}
+	return events, debits, nil
 }
 
 // completeRelease releases a hold whose release was requested while its setup

@@ -86,7 +86,7 @@ export default function SetupsPage() {
   const [detailsId, setDetailsId] = useState<number>();
   const lastSnapshot = useRef<SetupSnapshot>();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const [transfer, setTransfer] = useState<Setup>();
+  const [transfer, setTransfer] = useState<{ holdId: number; version?: number }>();
   const [acquiring, setAcquiring] = useState<Setup>();
   const [acquireBusy, setAcquireBusy] = useState(false);
   const [acquireError, setAcquireError] = useState<string>();
@@ -99,6 +99,13 @@ export default function SetupsPage() {
 
   const data = setups.data;
   const block = noActions ? undefined : acquireBlock(me.data, sessionIsManager(session));
+  // Follow live prices, but never switch a dialog to a replacement offer.
+  const openTransfer = (s: Setup) => {
+    if (s.holder) setTransfer({ holdId: s.holder.hold_id, version: s.holder.offer_version });
+  };
+  const transferSetup = transfer && data?.setups.find(({ holder }) =>
+    holder?.hold_id === transfer.holdId && !holder.release_requested_at && holder.offer_version === transfer.version
+  );
 
   const labelIndex = data?.label_index ?? [];
   const rows = (data?.setups ?? []).filter((s) => {
@@ -255,7 +262,7 @@ export default function SetupsPage() {
           {s.holder.is_you ? <span className={styles.you}>You</span> : <Clip text={displayNameOf(s.holder.name)} max={24} />} · {elapsedSince(s.held_since)}
         </span>
         {s.holder.is_you && !s.holder.release_requested_at && !noActions ? (
-          <> · <button type="button" className={styles.linkButton} onClick={() => setTransfer(s)}>
+          <> · <button type="button" className={styles.linkButton} onClick={() => openTransfer(s)}>
             {s.holder.transfer_to ? "Transfer pending" : "Transfer"}
           </button></>
         ) : null}
@@ -307,7 +314,7 @@ export default function SetupsPage() {
             )
           ) : null}
           {s.holder?.transfer_offered && !s.holder.release_requested_at ? (
-            <Button variant="primary" aria-label={`Review transfer for ${s.name}`} onClick={() => setTransfer(s)}>
+            <Button variant="primary" aria-label={`Review transfer for ${s.name}`} onClick={() => openTransfer(s)}>
               Review
             </Button>
           ) : null}
@@ -463,7 +470,7 @@ export default function SetupsPage() {
         </Modal>
 
         {transfer ? (
-          <TransferDialog setup={transfer} block={block} onClose={() => setTransfer(undefined)} reload={reloadAll} />
+          <TransferDialog setup={transferSetup} block={block} onClose={() => setTransfer(undefined)} reload={reloadAll} />
         ) : null}
 
         <ConfirmDialog

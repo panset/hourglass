@@ -26,23 +26,31 @@ type Hold struct {
 	// ReleasedByService is the name of the service account that released the
 	// hold, empty otherwise. ReleasedBy is then nil.
 	ReleasedByService string
-	TransferTo        *int64 // recipient of an outstanding ownership offer
+	TransferTo        *int64    // recipient of an outstanding ownership offer
+	OfferVersion      int64     // increments for each offer on this hold
+	PreviousHoldID    *int64    // immediate predecessor, only for a transfer
+	SetupAcquiredAt   time.Time // start of uninterrupted use, including previous owners
 }
 
 const holdCols = `id, setup_id, user_id, acquired_at, metering_started_at, deployed_at,
-	released_at, released_by, release_reason, release_requested_at, released_by_service, transfer_to`
+	released_at, released_by, release_reason, release_requested_at, released_by_service, transfer_to,
+	COALESCE(offer_version, 0), previous_hold_id, COALESCE(setup_acquired_at, acquired_at)`
 
 func scanHold(r rowScanner) (Hold, error) {
 	var (
 		h                         Hold
-		acq                       string
+		acq, setupAcq             string
 		metering, deployed, relAt sql.NullString
 		by                        sql.NullInt64
 		reason, svc               sql.NullString
 		relReq                    sql.NullString
 		err                       error
 	)
-	if err = r.Scan(&h.ID, &h.SetupID, &h.UserID, &acq, &metering, &deployed, &relAt, &by, &reason, &relReq, &svc, &h.TransferTo); err != nil {
+	if err = r.Scan(&h.ID, &h.SetupID, &h.UserID, &acq, &metering, &deployed, &relAt, &by, &reason, &relReq, &svc,
+		&h.TransferTo, &h.OfferVersion, &h.PreviousHoldID, &setupAcq); err != nil {
+		return h, err
+	}
+	if h.SetupAcquiredAt, err = ParseTime(setupAcq); err != nil {
 		return h, err
 	}
 	if h.AcquiredAt, err = ParseTime(acq); err != nil {
@@ -81,12 +89,16 @@ func (q *queries) CreateHold(ctx context.Context, setupID, userID int64, now tim
 }
 
 // ContinueHold starts the next ownership record without restarting the
-// setup's grace period or losing deployment and metering timestamps.
-func (tx *Tx) ContinueHold(ctx context.Context, previous Hold, recipient int64) (Hold, error) {
+// setup's grace period. An already metered setup bills the new owner from now.
+func (tx *Tx) ContinueHold(ctx context.Context, previous Hold, recipient int64, now time.Time) (Hold, error) {
+	var meterFrom *time.Time
+	if previous.MeteringStartedAt != nil {
+		meterFrom = &now
+	}
 	res, err := tx.db.ExecContext(ctx, `INSERT INTO holds
-        (setup_id, user_id, acquired_at, metering_started_at, deployed_at)
-        VALUES (?, ?, ?, ?, ?)`, previous.SetupID, recipient, FormatTime(previous.AcquiredAt),
-		nullTime(previous.MeteringStartedAt), nullTime(previous.DeployedAt))
+		(setup_id, user_id, acquired_at, metering_started_at, deployed_at, previous_hold_id, setup_acquired_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, previous.SetupID, recipient, FormatTime(now),
+		nullTime(meterFrom), nullTime(previous.DeployedAt), previous.ID, FormatTime(previous.SetupAcquiredAt))
 	if err != nil {
 		return Hold{}, mapErr(err)
 	}
@@ -95,6 +107,12 @@ func (tx *Tx) ContinueHold(ctx context.Context, previous Hold, recipient int64) 
 		return Hold{}, err
 	}
 	return tx.GetHold(ctx, id)
+}
+
+// Successor returns only a direct handoff, never a new acquisition after release.
+func (tx *Tx) Successor(ctx context.Context, id int64) (Hold, error) {
+	h, err := scanHold(tx.db.QueryRowContext(ctx, `SELECT `+holdCols+` FROM holds WHERE previous_hold_id = ?`, id))
+	return h, mapErr(err)
 }
 
 // GetHold returns a hold by id.
@@ -113,7 +131,9 @@ func (q *queries) ActiveHoldForSetup(ctx context.Context, setupID int64) (Hold, 
 // SetTransferRecipient changes an offer inside the transaction that checked
 // the current owner, recipient and release state.
 func (tx *Tx) SetTransferRecipient(ctx context.Context, id int64, recipient *int64) error {
-	_, err := tx.db.ExecContext(ctx, "UPDATE holds SET transfer_to = ? WHERE id = ?", recipient, id)
+	_, err := tx.db.ExecContext(ctx, `UPDATE holds SET transfer_to = ?,
+		offer_version = CASE WHEN ? IS NULL THEN offer_version ELSE COALESCE(offer_version, 0) + 1 END
+		WHERE id = ?`, recipient, recipient, id)
 	return err
 }
 
