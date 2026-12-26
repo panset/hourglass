@@ -283,7 +283,7 @@ var probeOps = map[string]bool{
 	"getBranding": true, "getBrandingLogo": true, "getBrandingFavicon": true,
 	"getBrandingFaviconScalable": true, "getBrandingAppleTouchIcon": true, "getBrandingLoginImage": true,
 	"getMe": true, "listMyHolds": true, "listMyLedger": true, "getMyUsage": true, "getPressure": true,
-	"listSetups": true, "acquireSetup": true, "releaseHold": true,
+	"listSetups": true, "acquireSetup": true, "releaseHold": true, "transferHold": true,
 	"listAdminUsers": true, "setUserRoles": true, "rejectUser": true, "grantTokens": true, "resetBalance": true,
 	"createSetup": true, "updateSetup": true, "deleteSetup": true, "getRules": true, "replaceRules": true,
 	"getSettings": true, "updateSettings": true, "getCollector": true, "listAudit": true,
@@ -353,6 +353,13 @@ func (f *permFix) probe(op string, a permActor, mode probeMode) permProbe {
 		return permProbe{method: "GET", path: "/api/v1/setups"}
 	case "acquireSetup":
 		return permProbe{method: "POST", path: "/api/v1/setups/" + id(f.newSetup(true)) + "/acquire"}
+	case "transferHold":
+		owner := f.victim.user.ID
+		if a.acquirer() {
+			owner = a.s.user.ID
+		}
+		h := f.newHold(owner)
+		return permProbe{method: "POST", path: "/api/v1/holds/" + id(h) + "/transfer", body: `{"action":"offer","email":"MKR-victim@example.test"}`}
 	case "releaseHold":
 		own := a.acquirer()
 		switch {
@@ -713,7 +720,7 @@ var capMatrix = []capRow{
 	{name: "See all setups, holders and holders' balances", developer: true, admin: true, manager: true,
 		ops: []string{"listSetups", "getPressure"}},
 	{name: "Acquire and release a setup for self", developer: true, admin: true,
-		ops: []string{"acquireSetup", "releaseHold"}},
+		ops: []string{"acquireSetup", "releaseHold", "transferHold"}},
 	{name: "See pending access requests; approve or reject", admin: true,
 		ops: []string{"listAdminUsers", "setUserRoles", "rejectUser"}},
 	{name: "Assign and remove roles", admin: true, ops: []string{"setUserRoles"}},
@@ -809,7 +816,8 @@ func cellAllowed(row capRow, r Route, a permActor) bool {
 func ruleRefusal(op string, mode probeMode, a permActor) (permDenial, bool) {
 	forbidden := permDenial{http.StatusForbidden, apierr.Forbidden}
 	switch {
-	case a.localAdmin && op == "acquireSetup",
+	case (a.localAdmin || a.class == classManager) && op == "transferHold",
+		a.localAdmin && op == "acquireSetup",
 		a.localAdmin && op == "releaseHold" && mode == modeSelf,
 		a.class == classDeveloper && op == "releaseHold" && mode == modeForce,
 		a.class == classManager && (op == "acquireSetup" || op == "releaseHold"):

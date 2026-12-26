@@ -3,7 +3,10 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "holds",
-    srcs = ["holds.go"],
+    srcs = [
+        "holds.go",
+        "transfer.go",
+    ],
     importpath = "github.com/panset/hourglass/internal/holds",
     visibility = ["//:__subpackages__"],
     deps = [
@@ -21,6 +24,7 @@ go_test(
         "holds_test.go",
         "manager_test.go",
         "pending_test.go",
+        "transfer_test.go",
     ],
     embed = [":holds"],
     deps = [

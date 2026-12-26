@@ -309,6 +309,44 @@ describe("Setups page", () => {
     expect(await screen.findByText("You already hold 2 of 2 allowed setups.")).toBeInTheDocument();
   });
 
+  it("HOLD-10 offers a deployed setup without releasing it and lets the owner cancel", async () => {
+    let offered = false;
+    const { calls } = mockApi(routes({
+      "GET /api/v1/setups": () => list({}, setups.map((s) => s.id === 4 && offered
+        ? { ...s, holder: { ...s.holder!, transfer_to: "Sam Lee" } } : s)),
+      "POST /api/v1/holds/94/transfer": () => {
+        offered = !offered;
+        return new Response(null, { status: 204 });
+      },
+    }));
+    mount();
+    await userEvent.click(within(await rowOf("setup-04")).getByRole("button", { name: "Transfer" }));
+    await userEvent.type(screen.getByLabelText(/sign-in email/), "sam@example.test");
+    await userEvent.click(screen.getByRole("button", { name: "Offer transfer" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Transfer pending" }));
+    expect(screen.getByText(/Waiting for Sam Lee/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel transfer" }));
+    expect(await screen.findByRole("button", { name: "Transfer" })).toBeInTheDocument();
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts.map((p) => p.body)).toEqual([{ action: "offer", email: "sam@example.test" }, { action: "cancel" }]);
+    expect(posts.every((p) => p.url === "/api/v1/holds/94/transfer" && p.headers.get("X-CSRF-Token") === "csrf-dana")).toBe(true);
+  });
+
+  it.each(["accept", "cancel"])("HOLD-10 reviews the cost before responding with %s", async (action) => {
+    const { calls } = mockApi(routes({
+      "GET /api/v1/setups": list({}, setups.map((s) => s.id === 1
+        ? { ...s, holder: { ...s.holder!, transfer_offered: true } } : s)),
+      "POST /api/v1/holds/91/transfer": () => new Response(null, { status: 204 }),
+    }));
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Review transfer for setup-01" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("8.0 tokens / h, up to 12.0");
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: action === "accept" ? "Accept transfer" : "Decline" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ action });
+  });
+
   it("HOLD-2 Release on own hold posts to its hold id and says Released on a 200", async () => {
     const { calls } = mockApi(
       routes({ "POST /api/v1/holds/94/release": { id: 94, active: false, release_requested_at: null } }),
@@ -846,7 +884,7 @@ describe("UI-15 to UI-17, UI-20 the Setups table", () => {
     mountWith(setups);
     const cell = async (name: string) => (await rowOf(name)).querySelectorAll("td")[2]!;
     expect(within(await tableEl()).getAllByRole("columnheader")[2]).toHaveTextContent("Held by");
-    expect((await cell("setup-04")).textContent).toBe("You · 3 h");
+    expect((await cell("setup-04")).textContent).toBe("You · 3 h · Transfer");
     expect(within(await cell("setup-04")).getByText("You").tagName).toBe("SPAN"); // set apart, for the bold face
     expect((await cell("setup-01")).textContent).toBe("Sam Lee · 6 d 13 h");
     expect(within(await cell("setup-01")).getByText("Sam Lee")).toHaveAttribute("title", "Sam Lee");

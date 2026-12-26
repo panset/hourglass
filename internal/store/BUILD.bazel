@@ -34,6 +34,7 @@ go_library(
         "migrations/0007_preapprovals.sql",
         "migrations/0008_reported_weights.sql",
         "migrations/0009_manager_roles.sql",
+        "migrations/0010_hold_transfer.sql",
     ],
     importpath = "github.com/panset/hourglass/internal/store",
     visibility = ["//:__subpackages__"],

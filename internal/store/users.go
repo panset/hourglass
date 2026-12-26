@@ -162,6 +162,13 @@ func (q *queries) GetUserBySub(ctx context.Context, sub string) (User, error) {
 	return q.getUser(ctx, `oidc_sub = ?`, sub)
 }
 
+// ActiveUserByEmail refuses ambiguous addresses as well as unknown ones.
+// Offers store the resolved ID, never a mutable sign-in address.
+func (q *queries) ActiveUserByEmail(ctx context.Context, email string) (User, error) {
+	return q.getUser(ctx, `id = (SELECT MIN(id) FROM users WHERE status = 'active'
+        AND auth_source = 'oidc' AND trim(email) = ? COLLATE NOCASE HAVING COUNT(*) = 1)`, email)
+}
+
 // GetUserByUsername returns a user by username.
 func (q *queries) GetUserByUsername(ctx context.Context, username string) (User, error) {
 	return q.getUser(ctx, `username = ? ORDER BY id LIMIT 1`, username)

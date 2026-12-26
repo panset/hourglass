@@ -101,7 +101,7 @@ func TestSchemaColumnsMatchSpec(t *testing.T) {
 		"setups":            {"id", "name", "details_json", "enabled", "weight_override"},
 		"setup_labels":      {"setup_id", "key", "value"},
 		"rules":             {"id", "kind", "position", "selector", "value", "updated_by", "updated_at"},
-		"holds":             {"id", "setup_id", "user_id", "acquired_at", "metering_started_at", "deployed_at", "released_at", "released_by", "release_reason", "release_requested_at", "released_by_service"},
+		"holds":             {"id", "setup_id", "user_id", "acquired_at", "metering_started_at", "deployed_at", "released_at", "released_by", "release_reason", "release_requested_at", "released_by_service", "transfer_to"},
 		"usage_samples":     {"id", "hold_id", "polled_at", "weight", "rule_selector", "pressure", "multiplier", "debit_mt", "reason", "weight_source"},
 		"ledger":            {"id", "user_id", "period", "type", "amount_mt", "hold_id", "actor_id", "reason", "created_at", "rollup_count", "transfer_id"},
 		"ledger_compaction": {"one"},

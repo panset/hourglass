@@ -114,10 +114,10 @@ func schemaVersion(t *testing.T, db string) int {
 var v161NewTables = []string{"manager_monthly_tokens", "reporting_lines", "team_token_ledger", "transfers"}
 
 // UPG-4 (start): the application's Run, started on a copy of v1.6.1's database
-// with v1.6.1's configuration (no new key), migrates it in one step to the
+// with v1.6.1's configuration (no new key), migrates it to the
 // current schema, answers /healthz, runs its first poll and repairs no cache.
 // Starting again applies nothing.
-func TestUPG4_ApplicationStartsOnV161DatabaseMigratesInOneStepAndRestartsClean(t *testing.T) {
+func TestUPG4_ApplicationStartsOnV161DatabaseMigratesAndRestartsClean(t *testing.T) {
 	cfg, db, f, before := copyV161Database(t)
 	r := startWithClock(t, cfg, db, hourglasstest.NewFakeClock(f.Now))
 	code, body := get(t, r.base+"/healthz")
@@ -132,13 +132,13 @@ func TestUPG4_ApplicationStartsOnV161DatabaseMigratesInOneStepAndRestartsClean(t
 	if err := r.stop(); err != nil {
 		t.Fatal(err)
 	}
-	if v := schemaVersion(t, db); v != 9 || v != store.SchemaVersion() {
-		t.Fatalf("schema version %d after the start, want 9 (store.SchemaVersion() %d)", v, store.SchemaVersion())
+	if v := schemaVersion(t, db); v < 10 || v != store.SchemaVersion() {
+		t.Fatalf("schema version %d after the start, want 10 (store.SchemaVersion() %d)", v, store.SchemaVersion())
 	}
 	mig := dumpTables(t, db, nil)
-	if len(mig.rows["schema_migrations"]) != len(before.rows["schema_migrations"])+1 {
-		t.Errorf("schema_migrations has %d rows after the start, want %d: exactly one migration was applied",
-			len(mig.rows["schema_migrations"]), len(before.rows["schema_migrations"])+1)
+	if len(mig.rows["schema_migrations"]) != len(before.rows["schema_migrations"])+2 {
+		t.Errorf("schema_migrations has %d rows after the start, want %d: two migrations should be applied",
+			len(mig.rows["schema_migrations"]), len(before.rows["schema_migrations"])+2)
 	}
 	h, _ := sql.Open("sqlite", "file:"+db+"?mode=ro")
 	var ic string
@@ -282,8 +282,8 @@ func TestUPG4_OpenKeepsEveryRowRoleBalanceAndSetting(t *testing.T) {
 					t.Errorf("schema_migrations: the row %q of v1.6.1 is gone or changed", x)
 				}
 			}
-			if len(got) != len(want)+1 {
-				t.Errorf("schema_migrations has %d rows, want %d", len(got), len(want)+1)
+			if len(got) != len(want)+2 {
+				t.Errorf("schema_migrations has %d rows, want %d", len(got), len(want)+2)
 			}
 			continue
 		}
@@ -313,6 +313,10 @@ func TestUPG4_OpenKeepsEveryRowRoleBalanceAndSetting(t *testing.T) {
 		if tb == "ledger" {
 			if !reflect.DeepEqual(cols, append(append([]string{}, old...), "transfer_id")) {
 				t.Errorf("ledger columns %v, want v1.6.1's plus transfer_id", cols)
+			}
+		} else if tb == "holds" {
+			if !reflect.DeepEqual(cols, append(append([]string{}, old...), "transfer_to")) {
+				t.Errorf("holds columns %v, want v1.6.1's plus transfer_to", cols)
 			}
 		} else if !reflect.DeepEqual(cols, old) {
 			t.Errorf("table %s columns %v, were %v", tb, cols, old)

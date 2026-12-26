@@ -18,6 +18,7 @@ import { isAdmin, useSession } from "../../shell/session";
 import { elapsedSince, isPendingRelease, releaseHold, type Hold, type Setup, type SetupList } from "../usage/holdApi";
 import { SelectorBox, type SelectorBoxHandle } from "./SelectorBox";
 import { SetupPanel, snapshotOf, type SetupSnapshot } from "./SetupPanel";
+import { TransferDialog } from "./TransferDialog";
 import styles from "./setups.module.css";
 
 const getSetups = (selector: string) =>
@@ -85,6 +86,7 @@ export default function SetupsPage() {
   const [detailsId, setDetailsId] = useState<number>();
   const lastSnapshot = useRef<SetupSnapshot>();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const [transfer, setTransfer] = useState<Setup>();
   const [acquiring, setAcquiring] = useState<Setup>();
   const [acquireBusy, setAcquireBusy] = useState(false);
   const [acquireError, setAcquireError] = useState<string>();
@@ -252,6 +254,12 @@ export default function SetupsPage() {
         <span className={styles.holderLine} data-held="">
           {s.holder.is_you ? <span className={styles.you}>You</span> : <Clip text={displayNameOf(s.holder.name)} max={24} />} · {elapsedSince(s.held_since)}
         </span>
+        {s.holder.is_you && !s.holder.release_requested_at && !noActions ? (
+          <> · <button type="button" className={styles.linkButton} onClick={() => setTransfer(s)}>
+            {s.holder.transfer_to ? "Transfer pending" : "Transfer"}
+          </button></>
+        ) : null}
+        {s.holder.transfer_offered ? <span className={styles.overdrawnNote}>Transfer offered to you</span> : null}
         {s.holder.overdrawn ? <span className={`${styles.overdrawn} ${styles.overdrawnNote}`}>overdrawn</span> : null}
       </>
     ) : (
@@ -297,6 +305,11 @@ export default function SetupsPage() {
                 Release
               </Button>
             )
+          ) : null}
+          {s.holder?.transfer_offered && !s.holder.release_requested_at ? (
+            <Button variant="primary" aria-label={`Review transfer for ${s.name}`} onClick={() => setTransfer(s)}>
+              Review
+            </Button>
           ) : null}
           {s.state === "free" && !localAdmin ? (
             <Button
@@ -448,6 +461,10 @@ export default function SetupsPage() {
         >
           {panel ? <SetupPanel snapshot={panel} listed={!!liveSnapshot} /> : null}
         </Modal>
+
+        {transfer ? (
+          <TransferDialog setup={transfer} block={block} onClose={() => setTransfer(undefined)} reload={reloadAll} />
+        ) : null}
 
         <ConfirmDialog
           open={!!acquiring}

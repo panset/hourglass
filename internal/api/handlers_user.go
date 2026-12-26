@@ -833,12 +833,14 @@ func (a *API) getPressure(w http.ResponseWriter, r *http.Request) {
 // ---- GET /api/v1/setups ----
 
 type holderJSON struct {
-	UserID  int64   `json:"user_id"`
-	HoldID  int64   `json:"hold_id"`
-	Name    string  `json:"name"`
-	Balance float64 `json:"balance_tokens"`
-	Over    bool    `json:"overdrawn"`
-	IsYou   bool    `json:"is_you"`
+	TransferTo      string  `json:"transfer_to,omitempty"`
+	TransferOffered bool    `json:"transfer_offered,omitempty"`
+	UserID          int64   `json:"user_id"`
+	HoldID          int64   `json:"hold_id"`
+	Name            string  `json:"name"`
+	Balance         float64 `json:"balance_tokens"`
+	Over            bool    `json:"overdrawn"`
+	IsYou           bool    `json:"is_you"`
 	// ReleaseRequestedAt is set while a release the holder asked for waits for
 	// the setup to be torn down (HOLD-6); the UI shows "Releasing".
 	ReleaseRequestedAt *string `json:"release_requested_at"`
@@ -1016,6 +1018,12 @@ func (a *API) listSetups(w http.ResponseWriter, r *http.Request) {
 			v.Holder = &holderJSON{UserID: h.UserID, HoldID: h.ID, Name: userDisplayName(hu), Balance: tokens(hu.BalanceMT),
 				Over: hu.BalanceMT <= 0, IsYou: h.UserID == u.ID,
 				ReleaseRequestedAt: tsPtr(h.ReleaseRequestedAt)}
+			if h.TransferTo != nil {
+				if h.UserID == u.ID {
+					v.Holder.TransferTo = userDisplayName(holders[*h.TransferTo])
+				}
+				v.Holder.TransferOffered = *h.TransferTo == u.ID
+			}
 		case !s.Enabled:
 			v.State = "disabled"
 		}
@@ -1096,6 +1104,33 @@ func (a *API) acquireSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.holdResponse(w, r, http.StatusCreated, h)
+}
+
+func (a *API) transferHold(w http.ResponseWriter, r *http.Request) {
+	u, ok := userCaller(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Action string `json:"action"`
+		Email  string `json:"email"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if a.d.Holds == nil {
+		a.writeError(w, r, errors.New("api: holds service is not configured"))
+		return
+	}
+	if err := a.d.Holds.Transfer(r.Context(), u.ID, id, req.Action, req.Email); err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 type releaseRequest struct {
