@@ -6,6 +6,7 @@ package hourglass
 const (
 	EventHoldAcquiring       = "hold.acquiring"        // a user asks to acquire, after the core checks pass; vetoable
 	EventHoldAcquired        = "hold.acquired"         // the hold is created
+	EventHoldTransferred     = "hold.transferred"      // ownership changed without teardown
 	EventHoldMeteringStarted = "hold.metering_started" // the policy first says to charge
 	EventHoldDeployed        = "hold.deployed"         // the provider first reports the setup
 	EventHoldReleasing       = "hold.releasing"        // a user asked to release a setup that is still deployed
@@ -24,6 +25,7 @@ func EventTypes() []string {
 	return []string{
 		EventHoldAcquiring,
 		EventHoldAcquired,
+		EventHoldTransferred,
 		EventHoldMeteringStarted,
 		EventHoldDeployed,
 		EventHoldReleasing,

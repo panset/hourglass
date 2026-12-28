@@ -479,6 +479,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/holds/{id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Offer, accept or cancel a setup ownership transfer
+         * @description The owner offers an active hold by the recipient's sign-in email.
+         *     Only that recipient may accept, subject to the usual acquisition
+         *     checks. Either party can cancel. Acceptance and cancellation require
+         *     the offer_version from the setups list. A replaced offer returns 409.
+         *     No transfer during release. Charges are split at acceptance time.
+         *     Acceptance keeps deployment and metering continuous. Refresh the
+         *     setups list for the new hold ID. No infrastructure changes.
+         *
+         */
+        post: operations["transferHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/holds/{id}/release": {
         parameters: {
             query?: never;
@@ -1770,6 +1797,17 @@ export interface components {
             /** @description Up to 7 days of samples, oldest first. */
             history: components["schemas"]["PressurePoint"][];
         };
+        HoldTransfer: {
+            /** @enum {string} */
+            action: "offer" | "accept" | "cancel";
+            /** @description Required only for an offer. */
+            email?: string;
+            /**
+             * Format: int64
+             * @description Required on accept and cancel. Scoped to the hold.
+             */
+            offer_version?: number;
+        };
         Holder: {
             /** Format: int64 */
             user_id: number;
@@ -1782,6 +1820,15 @@ export interface components {
             balance_tokens: components["schemas"]["Tokens"];
             overdrawn: boolean;
             is_you: boolean;
+            /**
+             * Format: int64
+             * @description Pending offer version visible only to the owner and recipient.
+             */
+            offer_version?: number;
+            /** @description Recipient display name visible only to the owner of a pending offer. */
+            transfer_to?: string;
+            /** @description Only sent to the invited recipient. */
+            transfer_offered?: boolean;
             /**
              * Format: date-time
              * @description Set while the holder's release waits for the setup to be torn down (HOLD-6). Always sent, null when unset.
@@ -3603,6 +3650,39 @@ export interface operations {
                     "application/json": components["schemas"]["Hold"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    transferHold: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` from `GET /api/v1/session`. A missing or wrong token is 403 `csrf`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldTransfer"];
+            };
+        };
+        responses: {
+            /** @description Transfer action applied. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

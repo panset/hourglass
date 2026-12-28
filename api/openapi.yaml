@@ -625,6 +625,44 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/holds/{id}/transfer:
+    post:
+      operationId: transferHold
+      tags: [Holds]
+      summary: Offer, accept or cancel a setup ownership transfer
+      description: |
+        The owner offers an active hold by the recipient's sign-in email.
+        Only that recipient may accept, subject to the usual acquisition
+        checks. Either party can cancel. Acceptance and cancellation require
+        the offer_version from the setups list. A replaced offer returns 409.
+        No transfer during release. Charges are split at acceptance time.
+        Acceptance keeps deployment and metering continuous. Refresh the
+        setups list for the new hold ID. No infrastructure changes.
+      x-roles: role
+      x-csrf: true
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/HoldTransfer'}
+      responses:
+        '204':
+          description: Transfer action applied.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/v1/holds/{id}/release:
     post:
       operationId: releaseHold
@@ -2593,6 +2631,13 @@ components:
           type: array
           description: Up to 7 days of samples, oldest first.
           items: {$ref: '#/components/schemas/PressurePoint'}
+    HoldTransfer:
+      type: object
+      required: [action]
+      properties:
+        action: {type: string, enum: [offer, accept, cancel]}
+        email: {type: string, description: Required only for an offer.}
+        offer_version: {type: integer, format: int64, minimum: 1, description: Required on accept and cancel. Scoped to the hold.}
     Holder:
       type: object
       required: [user_id, hold_id, name, balance_tokens, overdrawn, is_you, release_requested_at]
@@ -2603,6 +2648,9 @@ components:
         balance_tokens: {$ref: '#/components/schemas/Tokens'}
         overdrawn: {type: boolean}
         is_you: {type: boolean}
+        offer_version: {type: integer, format: int64, minimum: 1, description: Pending offer version visible only to the owner and recipient.}
+        transfer_to: {type: string, description: Recipient display name visible only to the owner of a pending offer.}
+        transfer_offered: {type: boolean, description: Only sent to the invited recipient.}
         release_requested_at: {type: string, format: date-time, nullable: true, description: "Set while the holder's release waits for the setup to be torn down (HOLD-6). Always sent, null when unset."}
     SetupAdminFields:
       type: object

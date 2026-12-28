@@ -27,6 +27,7 @@ go_test(
         "collector_test.go",
         "compact_led10_test.go",
         "pending_test.go",
+        "transfer_test.go",
         "upgrade_v110_replay_test.go",
         "weights_wgt_test.go",
     ],

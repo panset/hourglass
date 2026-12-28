@@ -204,6 +204,7 @@ func (a *API) handlers() map[string]http.HandlerFunc {
 		"listSetups":   a.listSetups,
 		"acquireSetup": a.acquireSetup,
 		"releaseHold":  a.releaseHold,
+		"transferHold": a.transferHold,
 		// handlers_admin.go
 		"listAdminUsers": a.listAdminUsers,
 		"setUserRoles":   a.setUserRoles,

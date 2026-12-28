@@ -251,7 +251,7 @@ func checkMigratedShape(t *testing.T, db string, before tableDump, oldSamples in
 			}
 		}
 	}
-	if want := map[string][]string{"usage_samples": {"weight_source"}, "setups": {"weight_override"}, "ledger": {"transfer_id"}}; !reflect.DeepEqual(addedCols, want) {
+	if want := map[string][]string{"usage_samples": {"weight_source"}, "setups": {"weight_override"}, "ledger": {"transfer_id"}, "holds": {"transfer_to", "offer_version", "previous_hold_id", "setup_acquired_at"}}; !reflect.DeepEqual(addedCols, want) {
 		t.Errorf("new columns %v, want %v", addedCols, want)
 	}
 	for tb, cols := range addedCols {
@@ -297,8 +297,8 @@ func checkRecordedNumbers(t *testing.T, db string, f v110Numbers) {
 // WGT-19 (migration): opening the release's database with the new code, which
 // is what the application does first at start, takes schema 7 to the current one and
 // rewrites no row: every row of every table the release had, in the columns it
-// had, is the same afterwards (schema_migrations gains the rows of 0008 and
-// 0009 and nothing else changes). The new columns are null and the new tables are empty.
+// had, is the same afterwards (schema_migrations gains the rows of 0008 through
+// 0011 and nothing else changes). The new columns are null and the new tables are empty.
 func TestWGT19_MigrationRewritesNoRowOfV110Database(t *testing.T) {
 	_, db, f, before := copyV110Database(t)
 	st, err := store.Open(db) // migrates to the current schema
@@ -321,8 +321,8 @@ func TestWGT19_MigrationRewritesNoRowOfV110Database(t *testing.T) {
 					t.Errorf("schema_migrations: the row %q of the release is gone or changed", x)
 				}
 			}
-			if len(got) != len(want)+2 {
-				t.Errorf("schema_migrations has %d rows after the migration, want %d", len(got), len(want)+2)
+			if len(got) != len(want)+4 {
+				t.Errorf("schema_migrations has %d rows after the migration, want %d", len(got), len(want)+4)
 			}
 			continue
 		}
@@ -358,7 +358,7 @@ func TestWGT19_ApplicationStartUpgradesV110DatabaseAndKeepsEveryNumber(t *testin
 	for tb, want := range before.rows {
 		got := after.rows[tb]
 		if tb == "schema_migrations" {
-			continue // the rows of 0008 and 0009 are the only additions
+			continue // the rows of 0008 through 0011 are the only additions
 		}
 		switch {
 		case tb == "holds":

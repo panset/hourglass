@@ -158,7 +158,7 @@ func TestMGR8_Migration0009OnEmptyDatabase(t *testing.T) {
 	s := openTemp(t)
 	var v int
 	s.sqldb.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&v)
-	if v != 9 || SchemaVersion() != 9 {
+	if v != SchemaVersion() || v < 9 {
 		t.Fatalf("version %d, SchemaVersion %d", v, SchemaVersion())
 	}
 	m := newUser(t, s, "m")
@@ -204,7 +204,9 @@ func fillVersion8(t *testing.T, s *Store) (users []User) {
 	must(0, s.SetUserRoles(ctx, users[1].ID, []string{RoleDeveloper, RoleAdmin}))
 	must(0, s.SetUserRoles(ctx, users[0].ID, []string{RoleDeveloper})) // gaps in user_roles rowids
 	setup := newSetup(t, s, "lab-01")
-	h := must(s.CreateHold(ctx, setup, users[0].ID, t0))
+	// The v8 table predates the transfer_to column read by CreateHold.
+	res := must(s.sqldb.Exec("INSERT INTO holds (setup_id, user_id, acquired_at) VALUES (?, ?, ?)", setup, users[0].ID, FormatTime(t0)))
+	h := Hold{ID: must(res.LastInsertId())}
 	must(s.InsertUsageSample(ctx, UsageSample{HoldID: h.ID, PolledAt: t0, Weight: 1, Pressure: 0.5, Multiplier: 1, DebitMT: 167, Reason: "r"}))
 	must(0, s.PutSetting(ctx, "default_allowance", "250", &users[1].ID, t0))
 	must(s.AppendAudit(ctx, AuditEntry{ActorID: &users[1].ID, Action: "user.roles", Target: "user:1"}, t0))
@@ -262,15 +264,15 @@ func TestUPG4_Migration0009FromVersion8KeepsEveryRow(t *testing.T) {
 	var ic string
 	s.sqldb.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&v)
 	s.sqldb.QueryRow(`PRAGMA integrity_check`).Scan(&ic)
-	if v != 9 || ic != "ok" {
+	if v != SchemaVersion() || ic != "ok" {
 		t.Fatalf("after upgrade: version %d, integrity %q", v, ic)
 	}
 	after := dumpRows(t, s.sqldb, beforeCols)
 	for tb, want := range before {
 		got := after[tb]
 		if tb == "schema_migrations" {
-			if len(got) != len(want)+1 {
-				t.Errorf("schema_migrations: %d rows, want %d", len(got), len(want)+1)
+			if len(got) != len(want)+3 {
+				t.Errorf("schema_migrations: %d rows, want %d", len(got), len(want)+3)
 			}
 			continue
 		}
@@ -421,7 +423,7 @@ func TestUPG4_Migration0009OnV161Fixture(t *testing.T) {
 	s.sqldb.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&v)
 	var ic string
 	s.sqldb.QueryRow(`PRAGMA integrity_check`).Scan(&ic)
-	if v != 9 || ic != "ok" {
+	if v != SchemaVersion() || ic != "ok" {
 		t.Fatalf("after upgrade: version %d, integrity %q", v, ic)
 	}
 	var fk int
@@ -432,8 +434,8 @@ func TestUPG4_Migration0009OnV161Fixture(t *testing.T) {
 	after := dumpRows(t, s.sqldb, beforeCols)
 	for tb, want := range before {
 		if tb == "schema_migrations" {
-			if len(after[tb]) != len(want)+1 {
-				t.Errorf("schema_migrations: %d rows, want %d", len(after[tb]), len(want)+1)
+			if len(after[tb]) != len(want)+3 {
+				t.Errorf("schema_migrations: %d rows, want %d", len(after[tb]), len(want)+3)
 			}
 			continue
 		}
@@ -486,9 +488,10 @@ func TestUPG4_Migration0009OnV161Fixture(t *testing.T) {
 	}
 	s.Close()
 	s = must(Open(path)) // reopen: nothing to run
+	defer s.Close()
 	var n int
 	s.sqldb.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n)
-	if n != 9 {
+	if n != SchemaVersion() {
 		t.Errorf("schema_migrations rows = %d after reopen", n)
 	}
 }

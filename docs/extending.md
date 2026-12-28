@@ -459,8 +459,9 @@ Hooks receive every event. `hourglass.EventTypes()` returns the list in this ord
 
 | Type | Fires when | Vetoable | `user` | `setup` | `hold` | `data` |
 | --- | --- | --- | --- | --- | --- | --- |
-| `hold.acquiring` | A user asks to acquire, after the balance, limit and free-setup checks pass | Yes | the user | yes | yes, `id` is 0 (it does not exist yet) | `{}` |
+| `hold.acquiring` | A user asks to acquire a free setup or accept a transfer, after eligibility checks | Yes | the user | yes | yes, `id` is 0 (it does not exist yet) | `{}` |
 | `hold.acquired` | The hold is created | No | the user | yes | yes | `{}` |
+| `hold.transferred` | The recipient accepts a transfer | No | the new owner | yes | yes, the new hold | `{"previous_hold_id": integer, "previous_user_id": integer}` |
 | `hold.metering_started` | The policy first says to charge | No | the holder | yes | yes, `metering_started_at` set | `{}` |
 | `hold.deployed` | The provider first reports the setup | No | the holder | yes | yes, `deployed_at` set | `{}` |
 | `hold.releasing` | A user asked to release a setup that the last poll still reported as deployed. The hold stays active and metered until the setup is gone | No | the holder | yes | yes, `release_requested_at` set | `{}` |
@@ -475,6 +476,7 @@ Hooks receive every event. `hourglass.EventTypes()` returns the list in this ord
 Notes on the table:
 
 - `balance.low` and `balance.overdrawn` can both fire on the same debit. `balance.low` never fires when the allowance is zero.
+- A transfer keeps the deployment in place. After the usual `hold.acquiring` veto check, a successful handoff emits only `hold.transferred`. Use its new hold ID for future release requests. The portal and event payloads show when the new owner took over. In the poll snapshot, `AcquiredAt` remains the start of uninterrupted use so that transfers cannot extend the policy's grace period. For an already metered setup, the collector applies the poll's rate to each owner's share of the interval.
 - `hold.released` carries `reason` as an empty string when a user releases their own hold, and also when the poll completes a pending release.
 - `hold.releasing` fires once per hold, when `release_requested_at` is first set; a repeat click changes nothing and fires nothing. A pending release cannot be cancelled. If no poll has succeeded since the process started, or the last successful poll did not report the setup, a user's release is immediate and only `hold.released` fires.
 - The `release_requires_teardown` setting no longer refuses a release (the `still_deployed` error is gone). It decides whether a release of a still-deployed setup is pending (the default) or immediate. See [Deploying](deploying.md#settings-stored-in-the-database).

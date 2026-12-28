@@ -228,6 +228,7 @@ func TestEXT6_EventTypesMatchSpecTable(t *testing.T) {
 	}{
 		{"hold.acquiring", true},
 		{"hold.acquired", false},
+		{"hold.transferred", false},
 		{"hold.metering_started", false},
 		{"hold.deployed", false},
 		{"hold.releasing", false},

@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/url"
 	"path/filepath"
 	"reflect"
 	"sync"
@@ -84,6 +85,31 @@ func TestMigrateFreshAndReopen(t *testing.T) {
 	}
 }
 
+func TestHOLD10_MigrationRestoresOwnerTimesAndPendingOffers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "h.db")
+	old := openAtVersion(t, path, 10)
+	a, b := newUser(t, old, "a"), newUser(t, old, "b")
+	sid := newSetup(t, old, "shared")
+	accepted := t0.Add(time.Hour)
+	must(old.sqldb.Exec(`INSERT INTO holds
+		(id, setup_id, user_id, acquired_at, metering_started_at, released_at, transfer_to)
+		VALUES (1, ?, ?, ?, ?, ?, NULL), (2, ?, ?, ?, ?, NULL, ?)`,
+		sid, a.ID, FormatTime(t0), FormatTime(t0), FormatTime(accepted),
+		sid, b.ID, FormatTime(t0), FormatTime(t0), a.ID))
+	must(old.AppendAudit(ctx, AuditEntry{Action: "hold.transfer",
+		BeforeJSON: `{"hold_id":1}`, AfterJSON: `{"hold_id":2}`}, accepted))
+	old.Close()
+
+	s := must(Open(path))
+	defer s.Close()
+	h := must(s.GetHold(ctx, 2))
+	if h.PreviousHoldID == nil || *h.PreviousHoldID != 1 || !h.SetupAcquiredAt.Equal(t0) ||
+		!h.AcquiredAt.Equal(accepted) || h.MeteringStartedAt == nil || !h.MeteringStartedAt.Equal(accepted) ||
+		h.TransferTo == nil || *h.TransferTo != a.ID || h.OfferVersion != 1 {
+		t.Fatalf("upgraded hold: %+v", h)
+	}
+}
+
 func TestMigrateNewerDatabaseIsError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "h.db")
 	s, _ := Open(path)
@@ -101,7 +127,7 @@ func TestSchemaColumnsMatchSpec(t *testing.T) {
 		"setups":            {"id", "name", "details_json", "enabled", "weight_override"},
 		"setup_labels":      {"setup_id", "key", "value"},
 		"rules":             {"id", "kind", "position", "selector", "value", "updated_by", "updated_at"},
-		"holds":             {"id", "setup_id", "user_id", "acquired_at", "metering_started_at", "deployed_at", "released_at", "released_by", "release_reason", "release_requested_at", "released_by_service"},
+		"holds":             {"id", "setup_id", "user_id", "acquired_at", "metering_started_at", "deployed_at", "released_at", "released_by", "release_reason", "release_requested_at", "released_by_service", "transfer_to", "offer_version", "previous_hold_id", "setup_acquired_at"},
 		"usage_samples":     {"id", "hold_id", "polled_at", "weight", "rule_selector", "pressure", "multiplier", "debit_mt", "reason", "weight_source"},
 		"ledger":            {"id", "user_id", "period", "type", "amount_mt", "hold_id", "actor_id", "reason", "created_at", "rollup_count", "transfer_id"},
 		"ledger_compaction": {"one"},
@@ -1037,7 +1063,8 @@ func TestNFR_Migration0003UpgradesVersion2Database(t *testing.T) {
 // and then call Open.
 func openAtVersion(t *testing.T, path string, v int) *Store {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_txlock=immediate")
+	// Escape the file path as Open does, including Windows backslashes.
+	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=foreign_keys(1)&_txlock=immediate")
 	if err != nil {
 		t.Fatal(err)
 	}

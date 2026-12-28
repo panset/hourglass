@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-// Package holds implements acquiring and releasing a setup (HOLD-1, HOLD-2,
+// Package holds implements acquiring, transferring and releasing a setup (HOLD-1, HOLD-2,
 // HOLD-3, HOLD-5, MET-6), independent of HTTP. Metering start and deployment
-// are the collector's job; this package owns the two user-driven transitions
+// are the collector's job; this package owns the user-driven transitions
 // and their events.
 package holds
 
@@ -98,7 +98,7 @@ type Deps struct {
 	Logger *slog.Logger
 }
 
-// Service acquires and releases holds.
+// Service acquires, transfers and releases holds.
 type Service struct {
 	d   Deps
 	log *slog.Logger
@@ -202,33 +202,14 @@ func (s *Service) Acquire(ctx context.Context, userID, setupID int64) (Hold, err
 		return Hold{}, err
 	}
 
-	cfg, err := settings.Load(ctx, st)
+	maxHolds, err := checkCapacity(ctx, st, u)
 	if err != nil {
 		return Hold{}, err
 	}
-	n, err := st.CountActiveHolds(ctx, userID)
-	if err != nil {
-		return Hold{}, err
-	}
-	switch AcquireBlock(false, cfg.Enforcement, u.BalanceMT, n, cfg.MaxHoldsPerUser) { // MET-6: shadow mode never blocks
-	case CodeInsufficientTokens:
-		return Hold{}, refuse(CodeInsufficientTokens, "Your token balance is zero or below.")
-	case CodeHoldLimit:
-		return Hold{}, limitErr(cfg.MaxHoldsPerUser)
-	}
-
 	now := s.d.Clock.Now()
 	hu, hs := hgUser(u, roles), hgSetup(setup)
-	if s.d.Events != nil {
-		err := s.d.Events.Veto(ctx, hourglass.Event{Type: hourglass.EventHoldAcquiring, Time: now, User: hu, Setup: hs,
-			Hold: &hourglass.Hold{SetupName: setup.Name, UserID: userID, AcquiredAt: now}})
-		if err != nil {
-			var ve *events.VetoError
-			if errors.As(err, &ve) {
-				return Hold{}, refuse(CodeHookVeto, ve.Error())
-			}
-			return Hold{}, err
-		}
+	if err := s.vetoAcquire(ctx, hu, hs, now); err != nil {
+		return Hold{}, err
 	}
 
 	// The hook ran outside any transaction; re-check the limit with the
@@ -239,8 +220,8 @@ func (s *Service) Acquire(ctx context.Context, userID, setupID int64) (Hold, err
 		if err != nil {
 			return err
 		}
-		if n >= cfg.MaxHoldsPerUser {
-			return limitErr(cfg.MaxHoldsPerUser)
+		if n >= maxHolds {
+			return limitErr(maxHolds)
 		}
 		h, err = tx.CreateHold(ctx, setupID, userID, now)
 		return err
@@ -253,6 +234,44 @@ func (s *Service) Acquire(ctx context.Context, userID, setupID int64) (Hold, err
 	}
 	s.emit(hourglass.Event{Type: hourglass.EventHoldAcquired, Time: now, User: hu, Setup: hs, Hold: hgHold(h, setup.Name)})
 	return h, nil
+}
+
+func checkCapacity(ctx context.Context, st interface {
+	settings.Reader
+	CountActiveHolds(context.Context, int64) (int, error)
+}, u store.User) (int, error) {
+	cfg, err := settings.Load(ctx, st)
+	if err != nil {
+		return 0, err
+	}
+	n, err := st.CountActiveHolds(ctx, u.ID)
+	if err != nil {
+		return 0, err
+	}
+	switch AcquireBlock(false, cfg.Enforcement, u.BalanceMT, n, cfg.MaxHoldsPerUser) { // MET-6: shadow mode never blocks
+	case CodeInsufficientTokens:
+		return 0, refuse(CodeInsufficientTokens, "Your token balance is zero or below.")
+	case CodeHoldLimit:
+		return 0, limitErr(cfg.MaxHoldsPerUser)
+	}
+
+	return cfg.MaxHoldsPerUser, nil
+}
+
+func (s *Service) vetoAcquire(ctx context.Context, hu *hourglass.User, hs *hourglass.Setup, now time.Time) error {
+	if s.d.Events != nil {
+		err := s.d.Events.Veto(ctx, hourglass.Event{Type: hourglass.EventHoldAcquiring, Time: now, User: hu, Setup: hs,
+			Hold: &hourglass.Hold{SetupName: hs.Name, UserID: hu.ID, AcquiredAt: now}})
+		if err != nil {
+			var ve *events.VetoError
+			if errors.As(err, &ve) {
+				return refuse(CodeHookVeto, ve.Error())
+			}
+			return err
+		}
+	}
+
+	return nil
 }
 
 // BlockLocalAdmin is the AcquireBlock reason of the local admin account, which
