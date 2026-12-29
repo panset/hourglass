@@ -44,7 +44,8 @@ var (
 type scaleEnv struct {
 	b      *backend
 	devs   []sess
-	hold   sess // a developer who holds setups
+	hold   sess  // a developer who holds setups
+	holdID int64 // one active hold owned by that developer
 	admin  sess
 	free   sess   // a developer with no hold
 	mgr    sess   // a manager + developer whose team is every developer (manager roles, MGR-9)
@@ -136,6 +137,12 @@ func seedScale(t *testing.T, sh scaleShape) *scaleEnv {
 	}
 	e.seeded = time.Since(t0)
 	e.hold, e.admin, e.free = e.devs[1], e.devs[0], e.devs[len(e.devs)-1]
+	for _, h := range hs {
+		if h.user == e.hold.user.ID {
+			e.holdID = h.id
+			break
+		}
+	}
 	// Manager roles: a manager over every developer, half of them through a
 	// sub-manager, with team tokens, an assignment and a take-back, so the
 	// team routes read real rows and their statement count can be compared
@@ -204,6 +211,8 @@ func (e *scaleEnv) scaleRoutes() []scaleRoute {
 		}
 		path := r.Pattern
 		switch path {
+		case "/api/v1/holds/{id}/transfer-recipients":
+			path = strings.ReplaceAll(path, "{id}", fmt.Sprint(e.holdID)) + "?q=user"
 		case "/api/v1/me/ledger", "/api/v1/me/usage":
 			path += "?period=2026-11"
 		}

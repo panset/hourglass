@@ -64,6 +64,7 @@ var routes = []Route{
 	{"GET", "/api/v1/pressure", AccessRole, "getPressure", ""},
 	{"GET", "/api/v1/setups", AccessRole, "listSetups", ""},
 	{"POST", "/api/v1/setups/{id}/acquire", AccessRole, "acquireSetup", ""},
+	{"GET", "/api/v1/holds/{id}/transfer-recipients", AccessRole, "listTransferRecipients", ""},
 	{"POST", "/api/v1/holds/{id}/transfer", AccessRole, "transferHold", ""},
 	{"POST", "/api/v1/holds/{id}/release", AccessRole, "releaseHold", ""},
 	// Manager roles (docs/design/manager-roles.md): a manager's own team.

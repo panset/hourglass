@@ -18,6 +18,7 @@ import {
 } from "../../lib/format";
 import { actorWithRelation, sessionHasOwnTokens } from "../../lib/team";
 import { useSession } from "../../shell/session";
+import { OwnerActions, TransferDialog, type TransferSelection } from "../setups/TransferDialog";
 import { BarChart } from "./BarChart";
 import {
   elapsedSince,
@@ -79,12 +80,16 @@ export default function UsagePage() {
   // A cursor is meant for the period and view it came from, so changing either drops them all.
   const [cursors, setCursors] = useState<string[]>([]);
   const [releasing, setReleasing] = useState<number | null>(null);
+  const [transfer, setTransfer] = useState<TransferSelection>();
   const [releaseError, setReleaseError] = useState<string>();
 
   const poll = { pollMs: POLL_INTERVAL_MS };
   const pressure = useApi(getPressure, [], poll);
   const me = useApi(getMe, [], { ...poll, enabled: personal });
   const holds = useApi(listActiveHolds, [], { ...poll, enabled: personal });
+  const transferHold = transfer && holds.data?.holds.find((h) =>
+    h.id === transfer.holdId && !h.release_requested_at && h.offer_version === transfer.version
+  );
   const usage = useApi(() => getMyUsage(period), [period], { ...poll, enabled: personal });
   const cursor = cursors[cursors.length - 1];
   // The page is returned with the request it answers, so a failed request for another page is never shown as the stale one.
@@ -279,20 +284,26 @@ export default function UsagePage() {
                             </span>
                           </span>
                         ) : (
-                          <Button disabled={releasing === h.id} onClick={() => void release(h)}>
-                            Release
-                          </Button>
+                          <OwnerActions
+                            pending={!!h.transfer_to}
+                            disabled={releasing === h.id}
+                            onTransfer={() => setTransfer({ holdId: h.id, version: h.offer_version })}
+                            onRelease={() => void release(h)}
+                          />
                         ),
                     },
                   ]}
                 />
               ) : null}
               <p className={styles.note}>
-                Charging continues until you release. If the setup is still deployed, Release only requests it: the hold shows
-                Releasing, keeps charging, and is released when the setup is torn down.
+                You pay until the recipient accepts or the setup is released. If the setup is still deployed when you request release,
+                it shows Releasing and keeps charging until teardown.
               </p>
             </section>
 
+            {transfer && (
+              <TransferDialog hold={transferHold} onClose={() => setTransfer(undefined)} reload={holds.reload} />
+            )}
             <div className={styles.columns}>
               <section aria-label="Tokens per day">
                 <h2 style={{ fontSize: 16, margin: "0 0 12px" }}>Tokens per day</h2>

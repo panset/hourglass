@@ -332,6 +332,36 @@ describe("Setups page", () => {
     expect(posts.every((p) => p.url === "/api/v1/holds/94/transfer" && p.headers.get("X-CSRF-Token") === "csrf-dana")).toBe(true);
   });
 
+  it("HOLD-10 finds teammates by name and selects an email by keyboard before offering", async () => {
+    const { calls } = mockApi(routes({
+      "GET /api/v1/holds/94/transfer-recipients": { recipients: [
+        { name: "Sam Lee", email: "lee@example.test" },
+        { name: "Sam Park", email: "park@example.test" },
+      ] },
+    }));
+    mount();
+    const row = await rowOf("setup-04");
+    const actions = within(row).getByRole("button", { name: "Release" }).closest("td")!;
+    await userEvent.click(within(actions).getByRole("button", { name: "Transfer" }));
+    const input = screen.getByRole("combobox", { name: /sign-in email/ });
+    expect(calls.some((c) => c.url.includes("transfer-recipients"))).toBe(false);
+    await userEvent.type(input, "Sam");
+    const list = await screen.findByRole("listbox", { name: "Matching teammates" });
+    expect(within(list).getAllByRole("option")).toHaveLength(2);
+    expect(calls.some((c) => c.url.endsWith("transfer-recipients?q=Sam"))).toBe(true);
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(input).toHaveValue("park@example.test");
+    expect(input).toHaveAttribute("aria-expanded", "false");
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    await userEvent.clear(input);
+    await userEvent.type(input, "lee@");
+    await screen.findByRole("listbox", { name: "Matching teammates" });
+    expect(calls.some((c) => c.url.endsWith("transfer-recipients?q=lee%40"))).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    expect(input).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
   it.each(["accept", "cancel"])("HOLD-10 reviews the cost before responding with %s", async (action) => {
     const { calls } = mockApi(routes({
       "GET /api/v1/setups": list({}, setups.map((s) => s.id === 1
@@ -423,6 +453,7 @@ describe("Setups page", () => {
     expect(within(row).queryByText(/requested/)).toBeNull();
     expect(row.querySelector("time")).toBeNull();
     expect(within(row).queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: "Transfer" })).not.toBeInTheDocument();
     const release = line(await openPanel("setup-04"), "Release")!;
     expect(release).toHaveTextContent(/^Release requested .+\. It completes when the setup is torn down\.$/);
     expect(release.querySelector("time")).toHaveAttribute("datetime", "2026-11-18T12:00:00Z");
@@ -843,7 +874,7 @@ describe("UI-12 weight source, attributes and the acquire warning", () => {
     mountWith(setups);
     const table = await tableEl();
     const ths = within(table).getAllByRole("columnheader");
-    expect(ths.map((h) => h.style.width)).toEqual(["", "176px", "296px", "176px", "112px"]);
+    expect(ths.map((h) => h.style.width)).toEqual(["", "176px", "296px", "176px", "276px"]);
     expect(ths[4]).toHaveClass(tableStyles.right!);
     for (const s of setups) expect((await rowOf(s.name)).querySelectorAll("td")[4]).toHaveClass(tableStyles.right!);
   });
@@ -905,7 +936,7 @@ describe("UI-15 to UI-17, UI-20 the Setups table", () => {
     mountWith(setups);
     const cell = async (name: string) => (await rowOf(name)).querySelectorAll("td")[2]!;
     expect(within(await tableEl()).getAllByRole("columnheader")[2]).toHaveTextContent("Held by");
-    expect((await cell("setup-04")).textContent).toBe("You · 3 h · Transfer");
+    expect((await cell("setup-04")).textContent).toBe("You · 3 h");
     expect(within(await cell("setup-04")).getByText("You").tagName).toBe("SPAN"); // set apart, for the bold face
     expect((await cell("setup-01")).textContent).toBe("Sam Lee · 6 d 13 h");
     expect(within(await cell("setup-01")).getByText("Sam Lee")).toHaveAttribute("title", "Sam Lee");

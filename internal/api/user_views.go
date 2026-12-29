@@ -38,6 +38,8 @@ type userRefJSON struct {
 }
 
 type holdJSON struct {
+	OfferVersion       int64             `json:"offer_version,omitempty"`
+	TransferTo         string            `json:"transfer_to,omitempty"`
 	ID                 int64             `json:"id"`
 	SetupID            int64             `json:"setup_id"`
 	SetupName          string            `json:"setup_name"`
@@ -256,6 +258,10 @@ func (a *API) holdViews(ctx context.Context, l *lab, holds []store.Hold) ([]hold
 			ReleaseReason: nullIfEmpty(h.ReleaseReason),
 		}
 		if v.Active {
+			if h.TransferTo != nil {
+				v.TransferTo = userDisplayName(d.users[*h.TransferTo])
+				v.OfferVersion = h.OfferVersion
+			}
 			v.Deployed = l.reported(s)
 			c := l.cost(w)
 			v.CostPerHour = &c

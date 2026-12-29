@@ -2,42 +2,68 @@
 import { useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { components } from "../../api/schema.gen";
-import { Alert, Button, Field, Input, Modal, useToast } from "../../components";
+import { Alert, Button, Modal, useToast } from "../../components";
 import { formatRate } from "../../lib/format";
-import type { Setup } from "../usage/holdApi";
+import type { Hold, Setup } from "../usage/holdApi";
+import { RecipientInput } from "./RecipientInput";
+import styles from "./setups.module.css";
 
 type Transfer = components["schemas"]["HoldTransfer"];
 
+export interface TransferSelection {
+  holdId: number;
+  version?: number;
+}
+
+interface ActionsProps {
+  pending: boolean;
+  disabled: boolean;
+  onTransfer: () => void;
+  onRelease: () => void;
+}
+
+export function OwnerActions({ pending, disabled, onTransfer, onRelease }: ActionsProps) {
+  return (
+    <span className={styles.ownerActions}>
+      <Button disabled={disabled} onClick={onTransfer}>{pending ? "Transfer pending" : "Transfer"}</Button>
+      <Button disabled={disabled} onClick={onRelease}>Release</Button>
+    </span>
+  );
+}
+
 interface Props {
+  hold?: Hold;
   setup?: Setup;
   block?: string;
   onClose: () => void;
   reload: () => void;
 }
 
-export function TransferDialog({ setup, block, onClose, reload }: Props) {
+export function TransferDialog({ setup, hold, block, onClose, reload }: Props) {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const toast = useToast();
-  if (!setup?.holder) {
+  const holder = setup?.holder ?? hold;
+  if (!holder) {
     return (
       <Modal open title="Transfer changed" onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
         <p>This transfer is no longer current. Check the Setups page for the latest offer.</p>
       </Modal>
     );
   }
-  const holder = setup.holder;
-  const name = setup.name;
-  const incoming = holder.transfer_offered;
-  const offering = holder.is_you && !holder.transfer_to;
-  const { now, at_peak: peak } = setup.cost_per_hour_tokens;
+  const name = setup?.name ?? hold?.setup_name;
+  const holdId = "hold_id" in holder ? holder.hold_id : holder.id;
+  const incoming = setup?.holder?.transfer_offered;
+  const offering = !incoming && !holder.transfer_to;
+  const cost = setup?.cost_per_hour_tokens;
+  const validEmail = /^[^\s@]+@[^\s@]+$/.test(email.trim());
 
   async function submit(request: Transfer) {
     setBusy(true);
     setError(undefined);
     try {
-      await api.post<void>(`/api/v1/holds/${holder.hold_id}/transfer`, request);
+      await api.post<void>(`/api/v1/holds/${holdId}/transfer`, request);
       const message = request.action === "offer" ? "Transfer offered"
         : request.action === "accept" ? "Ownership accepted"
         : incoming ? "Transfer declined" : "Transfer cancelled";
@@ -54,14 +80,14 @@ export function TransferDialog({ setup, block, onClose, reload }: Props) {
   return (
     <Modal
       open
-      title={incoming ? `Take ownership of ${setup.name}?` : `Transfer ${setup.name}`}
+      title={incoming ? `Take ownership of ${name}?` : `Transfer ${name}`}
       busy={busy}
       onClose={onClose}
       dismissOnBackdrop={!offering}
       footer={
         <>
           {offering ? (
-            <Button variant="primary" form="offer-transfer" type="submit" disabled={busy || !email.trim()}>
+            <Button variant="primary" form="offer-transfer" type="submit" disabled={busy || !validEmail}>
               Offer transfer
             </Button>
           ) : (
@@ -81,10 +107,10 @@ export function TransferDialog({ setup, block, onClose, reload }: Props) {
         </>
       }
     >
-      {incoming ? (
+      {incoming && cost ? (
         <>
-          <p>{holder.name} offered you this setup. It stays reserved and you take over future charges when you accept.</p>
-          <p>Current rate {formatRate(now)} tokens / h, up to {formatRate(peak)} tokens / h at peak demand.</p>
+          <p>{setup?.holder?.name} offered you this setup. It stays reserved and you take over future charges when you accept.</p>
+          <p>Current rate {formatRate(cost.now)} tokens / h, up to {formatRate(cost.at_peak)} tokens / h at peak demand.</p>
           {block ? <Alert tone="warning">{block}</Alert> : null}
         </>
       ) : (
@@ -92,12 +118,9 @@ export function TransferDialog({ setup, block, onClose, reload }: Props) {
           {offering ? (
             <form id="offer-transfer" onSubmit={(event) => {
               event.preventDefault();
-              if (!busy) void submit({ action: "offer", email: email.trim() });
+              if (!busy && validEmail) void submit({ action: "offer", email: email.trim() });
             }}>
-              <Field label="Recipient’s sign-in email">
-                {(p) => <Input {...p} type="email" required data-autofocus="" value={email}
-                  disabled={busy} onChange={(e) => setEmail(e.target.value)} />}
-              </Field>
+              <RecipientInput holdId={holdId} value={email} onChange={setEmail} disabled={busy} />
             </form>
           ) : <p>Waiting for {holder.transfer_to} to accept.</p>}
           <p>You keep the setup and its charges until the recipient accepts on the Setups page. No teardown is needed.</p>

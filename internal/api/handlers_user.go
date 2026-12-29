@@ -1110,6 +1110,56 @@ func (a *API) acquireSetup(w http.ResponseWriter, r *http.Request) {
 	a.holdResponse(w, r, http.StatusCreated, h)
 }
 
+// listTransferRecipients exposes matching names and emails only to the
+// owner of an active hold. The offer still resolves and checks the email.
+func (a *API) listTransferRecipients(w http.ResponseWriter, r *http.Request) {
+	u, ok := userCaller(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	h, err := a.d.Store.GetHold(ctx, id)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	if h.UserID != u.ID {
+		apierr.WriteCode(w, apierr.Forbidden, "Only the owner can search for recipients.")
+		return
+	}
+	if h.ReleasedAt != nil || holds.Pending(h) || h.TransferTo != nil {
+		apierr.WriteCode(w, apierr.Conflict, "This hold is not available for a new transfer.")
+		return
+	}
+	query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	if query == "" {
+		apierr.WriteField(w, http.StatusBadRequest, apierr.Validation, "Enter a name or email.", "q")
+		return
+	}
+	candidates, err := a.d.Store.TransferCandidates(ctx, u.ID)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	type recipient struct {
+		Name  string `json:"name"`
+		Email string `json:"email"`
+	}
+	matches := []recipient{}
+	for _, candidate := range candidates {
+		name := userDisplayName(candidate)
+		if strings.Contains(strings.ToLower(name), query) || strings.Contains(strings.ToLower(candidate.Email), query) {
+			matches = append(matches, recipient{Name: name, Email: candidate.Email})
+		}
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"recipients": matches})
+}
+
 func (a *API) transferHold(w http.ResponseWriter, r *http.Request) {
 	u, ok := userCaller(w, r)
 	if !ok {

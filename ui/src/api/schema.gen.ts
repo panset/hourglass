@@ -479,6 +479,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/holds/{id}/transfer-recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find eligible recipients by name or sign-in email
+         * @description Only the owner of an active hold without a pending transfer or release may search. Matches a nonblank substring, ignoring case.
+         */
+        get: operations["listTransferRecipients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/holds/{id}/transfer": {
         parameters: {
             query?: never;
@@ -493,7 +513,7 @@ export interface paths {
          * @description The owner offers an active hold by the recipient's sign-in email.
          *     Only that recipient may accept, subject to the usual acquisition
          *     checks. Either party can cancel. Acceptance and cancellation require
-         *     the offer_version from the setups list. A replaced offer returns 409.
+         *     the offer_version from the setups list or your active holds. A replaced offer returns 409.
          *     No transfer during release. Charges are split at acceptance time.
          *     Acceptance keeps deployment and metering continuous. Refresh the
          *     setups list for the new hold ID. No infrastructure changes.
@@ -1639,6 +1659,13 @@ export interface components {
             setup_id: number;
             setup_name: string;
             setup_labels: components["schemas"]["Labels"];
+            /** @description Display name of the pending recipient on your active hold. */
+            transfer_to?: string;
+            /**
+             * Format: int64
+             * @description Pending transfer version for cancellation.
+             */
+            offer_version?: number;
             /** Format: int64 */
             user_id: number;
             active: boolean;
@@ -1796,6 +1823,10 @@ export interface components {
             setups_deployed: number;
             /** @description Up to 7 days of samples, oldest first. */
             history: components["schemas"]["PressurePoint"][];
+        };
+        TransferRecipient: {
+            name: string;
+            email: string;
         };
         HoldTransfer: {
             /** @enum {string} */
@@ -3650,6 +3681,38 @@ export interface operations {
                     "application/json": components["schemas"]["Hold"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listTransferRecipients: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching active SSO users with unique addresses, excluding the owner. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        recipients: components["schemas"]["TransferRecipient"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

@@ -169,6 +169,25 @@ func (q *queries) ActiveUserByEmail(ctx context.Context, email string) (User, er
         AND auth_source = 'oidc' AND trim(email) = ? COLLATE NOCASE HAVING COUNT(*) = 1)`, email)
 }
 
+// TransferCandidates returns only the identity fields used by the transfer picker.
+// Group before excluding the owner or checking roles so duplicate addresses
+// are refused exactly as in ActiveUserByEmail, even across different roles.
+func (q *queries) TransferCandidates(ctx context.Context, owner int64) ([]User, error) {
+	return collect(ctx, q.db, func(row rowScanner) (User, error) {
+		var u User
+		err := row.Scan(&u.Name, &u.Username, &u.Email)
+		return u, err
+	}, `SELECT u.name, COALESCE(u.username,''), trim(u.email)
+        FROM users u
+        JOIN (SELECT MIN(id) AS id FROM users
+              WHERE auth_source = 'oidc' AND status = 'active' AND trim(email) <> ''
+              GROUP BY trim(email) COLLATE NOCASE HAVING COUNT(*) = 1) unique_email
+          ON unique_email.id = u.id
+        WHERE u.id <> ? AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id
+              AND r.role IN ('developer','admin'))
+        ORDER BY u.name COLLATE NOCASE, u.email COLLATE NOCASE`, owner)
+}
+
 // GetUserByUsername returns a user by username.
 func (q *queries) GetUserByUsername(ctx context.Context, username string) (User, error) {
 	return q.getUser(ctx, `username = ? ORDER BY id LIMIT 1`, username)

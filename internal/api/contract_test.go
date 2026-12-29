@@ -537,6 +537,44 @@ func newWorld(t *testing.T) *world {
 	return w
 }
 
+func TestHOLD10_RecipientSearchAndMyHolds(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.newUser("manager", store.StatusActive, store.RoleManager)
+	path := fmt.Sprintf("/api/v1/holds/%d/transfer", w.holdA)
+	search := path + "-recipients?q="
+	w.must(403, "GET", search+"dev", &w.devB, "")
+	w.must(400, "GET", search+"%20", &w.devA, "")
+	matches := func(q string) []any {
+		return w.must(200, "GET", search+q, &w.devA, "")["recipients"].([]any)
+	}
+	if got := matches("EXAMPLE"); len(got) != 3 { // dev-b, boss and the approved pending-2
+		t.Fatalf("unexpected candidates: %v", got)
+	}
+	if got := matches("uSeR%20DEV"); len(got) != 1 || got[0].(map[string]any)["email"] != "dev-b@example.test" || len(got[0].(map[string]any)) != 2 {
+		t.Fatalf("name search: %v", got)
+	}
+	if got := matches("b%40EXAMPLE"); len(got) != 1 {
+		t.Fatalf("email search: %v", got)
+	}
+	if got := matches("%25"); len(got) != 0 {
+		t.Fatalf("wildcard: %v", got)
+	}
+	w.must(204, "POST", path, &w.devA, `{"action":"offer","email":"dev-b@example.test"}`)
+	w.must(409, "GET", search+"dev", &w.devA, "")
+	current := w.must(200, "GET", "/api/v1/me/holds?state=active", &w.devA, "")["holds"].([]any)[0].(map[string]any)
+	if current["transfer_to"] != "User dev-b" || current["offer_version"] != float64(1) {
+		t.Fatalf("pending on My usage: %v", current)
+	}
+	w.must(204, "POST", path, &w.devA, `{"action":"cancel","offer_version":1}`)
+	if _, _, err := w.st.UpsertOIDCLogin(ctx, "no-role", "DEV-B@example.test", "Other", w.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := matches("dev-b"); len(got) != 0 {
+		t.Fatalf("ambiguous address: %v", got)
+	}
+}
+
 func TestHOLD10_StaleDialogCannotCancelReplacement(t *testing.T) {
 	w := newWorld(t)
 	path := fmt.Sprintf("/api/v1/holds/%d/transfer", w.holdA)
@@ -610,6 +648,7 @@ func TestUI2_ContractResponsesMatchSchemas(t *testing.T) {
 	dateTimesSeen = 0
 
 	transfer := fmt.Sprintf("/api/v1/holds/%d/transfer", w.holdA)
+	w.status(w.get(transfer+"-recipients?q=dev", &w.devA), 200)
 	w.must(403, "POST", transfer, &w.devB, `{"action":"offer","email":"boss@example.test"}`)
 	w.must(204, "POST", transfer, &w.devA, `{"action":"offer","email":"dev-b@example.test"}`)
 	w.status(w.get("/api/v1/setups", &w.devB), 200)
