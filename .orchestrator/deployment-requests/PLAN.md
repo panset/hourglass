@@ -28,17 +28,24 @@ paths. No push, tag or pull request without asking the owner.
 
 | # | Task | Kind | Model | Depends on | Writes to | Closes | Status |
 |---|---|---|---|---|---|---|---|
-| 01 | Record the `v1.9.0` upgrade fixture, before any schema change | build | opus | go-ahead | `testdata/upgrade-v1.9.0/`, root `BUILD.bazel` | DEP-30 (fixture) | done (awaits 06) |
+| 01 | Record the `v1.9.0` upgrade fixture, before any schema change | build | opus | go-ahead | `testdata/upgrade-v1.9.0/`, root `BUILD.bazel` | DEP-30 (fixture) | verified (06), committed `87d66f5` |
 | 02 | UX design of every user-facing page and dialog: `UX.md` | design | opus | go-ahead | tasks/02-ux-design/ | - | done (awaits 03): 5 open questions, 3 design/requirements disagreements reported |
 | 03 | Senior UX designer's review of 02 | verify | fable | 02 | tasks/03-ux-review/ | - | done: approve with required changes (2 blockers for the owner, 13 should fix, 14 polish); 8 questions for the owner |
 | 02b | The designer revises `UX.md` against the review | design | opus | 03 | tasks/02-ux-design/ | - | done: 27 of 29 findings applied in full, 2 polish in part, none declined (`RESULT-02b.md`) |
 | -- | CHECKPOINT: the owner answers the UX pass's open questions | orchestrator | - | 02b | DECISIONS.md | - | done 2026-12-29: the owner accepted the recommended option of all nine (1a 2a 3a 4a 5a 6a 7a 8b 9a); see `tasks/OWNER-ANSWERS-UX.md` |
 | 03c | Fold the owner's nine checkpoint answers into copies of the requirements and the design; decision rows D138 to D140; card amendments | design | opus | UX checkpoint | tasks/03c-owner-answers/ (the orchestrator installs the copies) | - | done (awaits 03d): 3 requirement ids and 19 design sections changed; two points not fully carried |
 | 02c | The designer applies the owner's answers to `UX.md` | design | opus | UX checkpoint | tasks/02-ux-design/ | - | done (awaits 03d); two extensions of the answers put to the owner |
-| 03d | VERIFY 03c and 02c: each answer carried, nothing else changed | verify | fable | 03c, 02c | (read-only) | - | running |
-| 04 | Migration `0012`, store queries, format versions, the mode setting; the fixed counts of existing tests moved forward | build | opus | 01 | `internal/store`, `internal/deployform` (versions only), `internal/settings`, the two files `internal/app/upgrade_v161_test.go` and `upgrade_v110_test.go` | DEP-30 (migration, formats), DEP-1 (off by default) | done (awaits 06) |
-| 05 | Upgrade tests on the `v1.9.0` fixture | build | opus | 01, 04 | `internal/app`, `internal/api`, `internal/store` tests | DEP-30, DEP-24 | done (awaits 06) |
-| 06 | VERIFY the migration, independently; real `v1.9.0` image to the new binary and back | verify | fable | 05 | (read-only) | - | running |
+| 03d | VERIFY 03c and 02c: each answer carried, nothing else changed | verify | fable | 03c, 02c | (read-only) | - | done: **fail, narrowly** (3 blocking, 6 minor, all on the Setups row after a reported success); five questions put to the owner; fix task 03e and re-check 03f follow the answers; the copies are not installed |
+| 03e | Close 03d's findings in the copies and `UX.md`, with the owner's second-round answers (10c, 11a, 12a, 13b, 14 as designed) | design | opus | 03d, owner | tasks/03c-owner-answers/, tasks/02-ux-design/UX.md | - | done (awaits 03f): column `deployment_requests.confirmed_at`; 8 of 9 findings closed, half of finding 8 stands |
+| 03f | Re-check of 03e; then the orchestrator installs the copies and records D138 on | verify | fable | 03e | (read-only) | - | done: **fail, narrowly**, on a new point (1 blocking, 6 wording): the read before Release has no bound, so it would change Release while the feature is off. The row subject of 03d is closed; all 14 answers carried; all 50 hunks trace to an answer. Two questions put to the owner; then 03g (fix, opus) and 03h (narrow re-check, fable) |
+| 03g | Close 03f's findings in the copies and `UX.md`, with the owner's third-round answers (15b, 16a) | design | opus | 03f, owner | tasks/03c-owner-answers/, tasks/02-ux-design/UX.md | - | done (awaits 03h): the blocking finding and 5 of 6 wording ones closed; decision rows now D138 to D144 |
+| 03h | Narrow re-check of 03g (03f's seven findings and the bound on the read before Release); then the orchestrator installs the copies and records D138 on | verify | fable | 03g | (read-only) | - | done: **pass**, 0 blocking, 4 notes; the copies can be installed (after 06c ends) |
+| 04 | Migration `0012`, store queries, format versions, the mode setting; the fixed counts of existing tests moved forward | build | opus | 01 | `internal/store`, `internal/deployform` (versions only), `internal/settings`, the two files `internal/app/upgrade_v161_test.go` and `upgrade_v110_test.go` | DEP-30 (migration, formats), DEP-1 (off by default) | verified (06), committed `87d66f5` |
+| 05 | Upgrade tests on the `v1.9.0` fixture | build | opus | 01, 04 | `internal/app`, `internal/api`, `internal/store` tests | DEP-30, DEP-24 | verified (06), committed `87d66f5` |
+| 06 | VERIFY the migration, independently; real `v1.9.0` image to the new binary and back | verify | fable | 05 | (read-only) | - | done: **pass**, 7 findings, none blocking (899 Go tests, 520 UI tests, run uncached) |
+| 06b | Fix finding 1 of 06: the app-level failed-migration test fails rarely with SQLITE_BUSY (a test timing defect) | build | opus | 06 | `internal/app/upgrade_v190_test.go` | DEP-30 (test) | done (awaits 06c): the two final reads share a handle with a 10 s busy timeout; 6000 of 6000 runs pass |
+| 04b | The confirmed-success column in migration `0012` (owner's answer 10c): the column, the store, task 04's tests that move | build | opus | 03f, 06b | `internal/store`, `internal/deployform` if the format needs it | DEP-14 (storage) | done (awaits 06c): one existing test line changed (the column list) |
+| 06c | Re-check of 06b and of 04b | verify | fable | 06b, 04b | (read-only) | - | running |
 | 07 | The form: definition, validation, answers, admin form routes, the genericity rule | build | opus | 06 | `internal/deployform`, `internal/api`, openapi, schema, `tools/` | DEP-2, DEP-3, DEP-4 (server) | pending |
 | 08 | The receiver: interface, webhook, fake and conformance, the call path with redaction, the call log, the test request | build | opus | 07 | `pkg/hourglass`, `hooks/webhook`, `pkg/hourglasstest`, `internal/deployments`, `internal/app`, `internal/api`, openapi, schema | DEP-21 (submit), DEP-28, DEP-5 (call path) | pending |
 | 09 | The setting, testers, availability, the admin status | build | opus | 08 | `internal/deployments`, `internal/api`, openapi, schema | DEP-1 (setting), DEP-27 (admin side), DEP-29 | pending |
@@ -57,12 +64,15 @@ paths. No push, tag or pull request without asking the owner.
 | 21 | Documentation: `docs/integrating.md`, every example run against the real server | build | opus | 20 | `docs/integrating.md` | DEP-26 | pending |
 | 22 | Documentation: `docs/extending.md`, `docs/deploying.md`, `README.md`, `docs/ui-notes.md`, `docs/progress.md`; decisions and the spec-source edits handed to the orchestrator | build | opus | 20 | those files | DEP-26 | pending |
 | 23 | Documentation check: a second agent runs every example again and checks each list against the code | verify | fable | 21, 22 | (read-only) | DEP-26 | pending |
+| 24 | A local server for the owner to try: this branch's build, invented sample data (users, setups, holds, the neutral sample form, a tester), a scripted automation receiver that answers; on ports other than 8080 and 8081; left running, with the address, the sign-ins and how to stop it | build | opus | 23 | a directory outside the repo; task folder | - (the owner's request of 2026-12-29) | pending |
 
 A verification that finds something gets a fix task (`06b`, `12b`, `15b`, `20b`) and a re-check before
-the next build task starts. The plan ends at 23. Committing, merging, the version number and the
+the next build task starts. The plan ends at 24 (the local server the owner asked for during the build). Committing, merging, the version number and the
 release are the owner's call and are not tasks here.
 
 ## Notes
+
+- **Card amendments.** The owner's sixteen answers at the UX checkpoint (`tasks/OWNER-ANSWERS-UX.md`) amend the cards of 07 to 23 and add card 04b: see `PLAN-AMENDMENTS.md`. Where a card below and its amendment differ, the amendment wins. Every brief from 07 on cites both.
 
 - **Order.** 02, 03 and 02b write only to their task folders and run beside 01 and 04 to 15. Everything
   else is one at a time, in number order: 18 runs after 15 and before 16, because the tasks share one

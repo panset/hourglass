@@ -231,3 +231,127 @@ to migration `0012`; the route count per task is unchanged. Reported as not full
 stored says a success was once confirmed, so after a manual undeploy the row could show the old deploy
 status again; and a holder who no longer has the feature cannot see an admin's reason. `UX.md` 2.2 and
 the design copy differ in three row cases. All passed to 03d to judge. Nothing is installed yet.
+
+## 2026-12-29 Task 06 (VERIFY the migration, fable): pass; 01, 04, 05 verified and committed (87d66f5)
+
+Run uncached by the verifier: 899 top-level Go tests (2152 with subtests) and 520 UI tests, none failed
+or skipped. Four named breaks and four more each turned a named test red and were restored. The new
+image took a fixture copy and a live `v1.9.0` database to schema 12 once; a forced failure named `0012`
+and left the file unchanged; `v1.9.0` then started on it; `v1.9.0` refuses an upgraded database.
+Seven findings, none blocking:
+1. The app-level `TestDEP30_FailedMigration0012LeavesTheDatabaseAsItWas` failed once in about 475 runs
+   with SQLITE_BUSY (a test timing defect). Fix task 06b (opus), re-check 06c (fable), before 07.
+2. Gap in proof: the design says "byte for byte"; responses are compared as decoded JSON. Reported to
+   the owner as unverified; the fixture holds decoded JSON, so it cannot prove bytes.
+3. Gap in proof: no event is compared with `v1.9.0` (the fixture recorded none).
+4. The 90-day prune against DEP-19: answered by the owner (9a).
+5. The design's Compatibility list omits `migrate0009_test.go`: recorded as D139 (REVIEW).
+6. Pre-existing `-shm` and `-wal` files in `testdata/upgrade-v1.1.0/`, ignored by `.gitignore`; left alone.
+7. The CHECK constraints mean a later new value needs a table rebuild; nothing designed is made
+   impossible. To be recorded as a decision in `docs/decisions.md`.
+Not verified by 06: byte equality for SSO users' reads and for writes; the forced failure on the live
+database; the three older fixtures against an image. The scratch worktree at `v1.9.0` was removed.
+
+## 2026-12-29 Task 03d (VERIFY the answers carried, fable): fail, narrowly; the copies are not installed
+
+All nine answers are carried into the requirements copy, the design copy, `UX.md` and the card
+amendments; no hunk traces to no answer; every new field is served from `0012` with no new column; the
+route counts are unchanged; D138 to D140 are sound. The fail is on one subject, the holder's Setups row
+after a reported success: B1, a success the poll contradicts and a confirmed success later changed by
+hand give the same response, and the three documents treat it three ways (needs the owner); B2,
+`UX.md` R12 shows only "Releases when the setup is gone" where DEP-14 and the design copy want the
+status too; B3, on a hold pending release `UX.md` keeps "Deployed by automation" for good. Six minor.
+Five questions put to the owner (RESULT.md, "Questions for the owner"), with the orchestrator's
+recommendations 1c, 2a, 3a, 4b and 5 as designed. After the answers: 03e (opus) fixes the copies and
+`UX.md`, 03f (fable) re-checks, then the orchestrator installs and commits.
+Decided by the orchestrator: task 07 (the form) does not wait for this. Its subject, answers 5 and 8(b),
+was checked as carried and lies outside the failing subject; its brief cites the design copy's form
+sections and the card amendment. It still waits for 06c.
+
+## 2026-12-29 The owner's second-round answers (after 03d)
+
+The owner: "I accept your recommendation." Read as 1c, 2a, 3a, 4b and 5 as designed, numbered 10 to 14
+in `tasks/OWNER-ANSWERS-UX.md`: a column in migration `0012` records when a poll confirmed a success;
+Release asks first when a deploy is overdue too; the row is cleared after a confirmed undeploy too; the
+page reads the hold again before it releases; a holder without the feature not seeing an admin's reason
+is accepted. Decided by the orchestrator, to carry them: 03e (the author of the copies, resumed, now
+also editing `UX.md` so one author states the row rule in all three places), 03f (fable re-check), then
+04b (opus: the column, reopening task 04's migration, which is committed locally and not released) and
+06c (fable) widened to re-check 04b with 06b. Order in the tree: 06b, 04b, 06c, then 07.
+
+## 2026-12-29 Task 03e (findings of 03d closed): done, to be re-checked by 03f
+
+The column is `deployment_requests.confirmed_at` (nullable, in `0012`): card 04b adds it, card 13 (the
+poll) sets it, card 14 reports it as the optional `confirmed` in `/setups`, card 17 builds the row from
+it. The row rule is one table, R1 to R8, in design H. The author raises: a failed request stays on the
+row after a manual deploy (DEP-14 to the letter); a deploy can still start between the page's second
+read and the release; "a call row for every attempt" stays in the cards only. For 04b: databases that
+already ran the committed `0012` must be made anew (none is released). Decision rows now D138 to D142.
+
+## 2026-12-29 Task 03f (re-check, fable): fail, narrowly, on a new point; the copies are still not installed
+
+The subject 03d failed on is closed: every combination falls in exactly one of R1 to R8 and the three
+documents, the `/setups` fields and the cards agree. All 14 answers are carried; all 50 hunks trace to
+an answer; `confirmed_at` is consistent across cards 04b, 13, 14 and 17. One blocking finding, new with
+answer 13: the read before Release is written without a bound in the design copy (line 512), `UX.md`
+8.2, card 17b and D140, while the design copy (line 503) promises a user without the feature "exactly
+as today"; unbounded, it changes Release while off, against DEP-24 and DEP-1, with no test to catch it.
+Six wording findings. The author's three points are judged acceptable; "a call row for every submit
+attempt" is to be recorded as a decision. Not the same point as 03d's failure, so not the owner's
+"fails twice on the same point" stop. Two questions put to the owner: whether Release checks first on
+every hold of someone with the feature or only when the page showed an open request (orchestrator
+recommends the latter); whether a failed deploy stays on the row after a deployment by hand
+(recommends keeping DEP-14 as worded). Then 03g (opus fix) and 03h (fable, the seven findings only).
+Decided by the orchestrator: 04b does not wait; the `confirmed_at` design and card 04b passed this
+check, and 04b is briefed from the copy's verified sections.
+
+## 2026-12-29 Task 06b (the SQLITE_BUSY test fix): done, to be re-checked by 06c
+
+Confirmed a test defect: the test's last, successful start is stopped during its first poll, and the
+cancelled transaction is rolled back on its own goroutine, so SQLite can still hold the file after
+`Run` returns. Only `internal/app/upgrade_v190_test.go` changed: the two final reads share one handle
+with a 10-second busy timeout; no assertion dropped. Before: 9 failures in 8040 runs under load; after:
+6000 of 6000, and 1000 of 1000 with `-race` run alone (an earlier `-race` loop overlapped with other
+load had 3 failures on the 10-second start deadline, not SQLITE_BUSY; 06c is told). Four breaks went
+red. Open, for the owner: the row-for-row `v1.9.0` test and the older start tests (`v1.1.0`, `v1.6.1`,
+branding) appear open to the same race, far more rarely and not observed; adding the timeout to their
+shared read helpers would edit existing tests outside this plan. Not done.
+
+## 2026-12-29 The owner's third-round answers (after 03f)
+
+The owner: "I accept your recommendations". Read as: Release reads the hold again first only when the
+page showed an open request for that hold (15b); a failed deploy stays on the row after a deployment by
+hand, as DEP-14 is worded (16a). The follow-up on the older start tests' read helpers carried no
+recommendation and is not covered by the reply; not done. 03g (the same author, resumed) fixes; 03h
+(fable, fresh, narrow) re-checks; then the copies are installed.
+
+## 2026-12-29 Task 04b (the confirmed_at column): done, to be re-checked by 06c
+
+Migration `0012` has the nullable `confirmed_at`; the store has `DeploymentRequest.ConfirmedAt`, the
+query `DeploymentRequestsToConfirm` and the setter `Tx.ConfirmDeploymentRequests`; nothing calls them
+yet. One existing test line changed (`internal/store/store_test.go`, the column list). The agent
+reports `./ci.sh` passing and 891 top-level Go tests (2160 with subtests). For task 13's brief: run the
+query and the setter in one transaction with the same poll time; the setter checks only "not yet
+confirmed" and "succeeded".
+
+## 2026-12-29 Task 03g (findings of 03f closed): done, to be re-checked by 03h
+
+The read before Release happens only when the page showed an open request for that hold; DEP-7 has its
+original wording. New test `DEP-19 release with no request shown reads nothing first` (design Tests
+table, card 17b; card 20 breaks it on purpose). Decision rows are now D138 to D144 (D143: the limit that
+a deploy started in another tab is not noticed when the page showed no request; D144: a call row for
+every submit attempt). Raised for confirmation: a user who lost the feature while a request was open is
+still shown it, so the page reads first for them. Passed to 03h to judge.
+
+## 2026-12-29 Task 03h (narrow re-check, fable): pass; the copies can be installed
+
+Every sentence about the read before Release, in all five files, is bounded; DEP-7 has its original
+wording; the new test is in the Tests table and in cards 17b and 20; no hunk lacks an answer. Four
+notes, none blocking: (1) card 17b lacked the exception for a user who lost the feature with a request
+still open: clause and test case added by the orchestrator in `PLAN-AMENDMENTS.md`; (2) the other-tab
+limit is recorded in D143 only; (3) row 15 of `OWNER-ANSWERS-UX.md` was worded wider than the answer:
+corrected; (4) two older general sentences in the design copy (lines 510 and 567) lack the same
+exception: left as they are, since an edit after the pass would be unchecked; noted for the
+documentation tasks. The user who lost the feature with a request still open gets the read: judged
+settled by answers 2, 13 and 15 with DEP-1; offered to the owner as an optional question. Installing
+waits for 06c to end, so that no document changes under its test runs.

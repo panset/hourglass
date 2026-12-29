@@ -126,7 +126,7 @@ Ask: selecting a value in one field makes more fields appear. The owner's exampl
 **DEP-5. Secret answers are never kept or shown by Hourglass.**
 Ask: passwords on the form reach the integration service and nothing else.
 
-- A secret field is masked as the developer types.
+- A secret field is masked as the developer types, and stays masked until the developer presses that field's "Show" button. Pressing it again masks the value.
 - After submit, the value appears in no API response, no database table (the event delivery records included), no audit entry and no line of Hourglass's own log, also when the integration service repeats the value in its answer to the submit. A test searches all four for a known value.
 - What the integration service writes into a later status message is outside this requirement, because Hourglass no longer has the value to look for. The guide tells the service never to put a secret in a message (DEP-26).
 - A blank secret means "use the service's default", and the form says so. Hourglass holds no default.
@@ -203,6 +203,7 @@ Ask: after submit, the service can show "deployment in progress" or any status o
 
 - The service can report a request as in progress, succeeded or failed, with a message for a person and the time.
 - The holder sees the phase, the message and when it was last updated on the Setups row and in the setup's details, within one refresh of the page.
+- Once a successful poll has confirmed a success, of an undeploy as of a deploy (the setup is reported deployed after a deploy, or no longer reported after an undeploy), the row shows nothing of the request under the state badge from then on. The details keep the phase, the message and the time.
 - Other users see nothing of the request: for them the setup's row and details are as they are today. Admins see requests on the admin page (DEP-16).
 - A report for a request that does not exist, has ended or was cancelled is refused with an error the service can tell apart from the others.
 
@@ -239,7 +240,7 @@ Ask: an option, "Release the setup after automation deletes it".
 - With the option on: once the service has reported the undeploy succeeded and the setup is no longer reported deployed, the hold is released by the poll that no longer sees it, with no further action from the developer, charging stops, the setup shows as Free, and `hold.released` is sent as for any release.
 - With the option off: when the setup is no longer reported deployed, the developer still holds it, it shows as Acquired at the acquired rate, and Deploy is offered again.
 - With the option on and an undeploy that failed, was cancelled or never reported success, the hold is not released.
-- Releasing a setup that is not deployed works as today. A developer can still release a deployed setup in one action.
+- Releasing a setup that is not deployed works as today, and a developer can still release a deployed setup in one action, with one exception: while a deploy of the setup is starting (due, overdue included) or in progress, Release on Setups and on My usage first asks "Release lab-05?" and releases only when the holder confirms. In every other state, a scheduled deploy and an open undeploy included, it does not ask.
 
 ### When the hold changes
 
@@ -351,7 +352,7 @@ A design document, `docs/design/deployment-requests.md`, in the form of the othe
 
 ## Revisions of 2026-12-29
 
-The design found places where two criteria pulled against each other or could not be tested as written (`deployment-requests.md`, "Found in the requirements"). The owner asked for them to be resolved, and the criteria were reworded as below (`docs/decisions.md`, D137). Nothing else changed.
+The design found places where two criteria pulled against each other or could not be tested as written (`deployment-requests.md`, "Found in the requirements"). The owner asked for them to be resolved, and the criteria were reworded as below (`docs/decisions.md`, D137). Nothing else changed. The last five rows are the owner's answers at the UX checkpoint of the same day, in two rounds (D138, D141).
 
 | Requirement | Was | Now |
 | --- | --- | --- |
@@ -374,3 +375,8 @@ The design found places where two criteria pulled against each other or could no
 | DEP-28 | Works once a receiver is configured. | And a form is saved. |
 | DEP-29 | Whether a service account holds the scopes. | Which accounts hold them. |
 | DEP-30 | "The earlier release still starts" and "recorded by the latest release", both as tests in `./ci.sh`. | The test proves the database unchanged and the verification starts the released image. The fixture comes from the source at the tag and is checked against the image. Existing upgrade tests keep passing with their fixed counts moved forward. |
+| DEP-5 | "A secret field is masked as the developer types." | Masked as the developer types, and until the developer presses that field's "Show" button; pressing it again masks the value. (owner, 2026-12-29, UX checkpoint) |
+| DEP-14 | "The holder sees the phase, the message and when it was last updated on the Setups row and in the setup's details", with no exception for a success. | The same, until a successful poll has confirmed a success. From then on the row shows nothing of the request under the state badge, and the details keep it. (owner, 2026-12-29, UX checkpoint) |
+| DEP-19 | "Releasing a setup that is not deployed works as today. A developer can still release a deployed setup in one action." | The same, with one exception: while a deploy is starting or in progress, Release first asks "Release lab-05?". (owner, 2026-12-29, UX checkpoint) |
+| DEP-14 | The owner's first answer named the "Deployed" badge, and left open whether the row is cleared after an undeploy too. | "of an undeploy as of a deploy": the row is cleared after a confirmed undeploy too. (owner, 2026-12-29, UX checkpoint, second round) |
+| DEP-19 | The owner's first answer said "starting or in progress", and left open whether an overdue deploy counts. | "starting (due, overdue included)": Release asks first when the deploy is overdue too. (owner, 2026-12-29, UX checkpoint, second round) |

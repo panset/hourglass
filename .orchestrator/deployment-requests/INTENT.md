@@ -140,3 +140,12 @@ WHEN DONE, report: a table of DEP-1 to DEP-30 with verdict and evidence from tas
 unverified; the decisions added from D138 and which are marked REVIEW; the commits made; and that
 nothing was pushe
 ```
+
+### Added by the owner during the build (2026-12-29)
+
+Word for word: "once we are done, please start a local server with dummy data. i want to test it out."
+
+Read as: after the plan's last task, start a local Hourglass built from this branch, with invented
+sample data and an automation receiver that answers, so the owner can try deployment requests in a
+browser. It runs on ports other than 8080 and 8081, which are the owner's standing instance, and is
+left running. It is not pushed or released.

@@ -75,6 +75,15 @@ action to someone it cannot apply to; and nothing contradicts an owner decision.
 ## Long-running steps
 None.
 
+## Phase B addendum (2026-12-29)
+- The owner has given the go-ahead for the build; decisions D125, D129 to D132 and D134 stand as designed.
+- When this pass (02, its review 03, your revision 02b) is done, the orchestrator takes the open
+  questions to the owner before any UI task starts. So end `UX.md` with one section "Open questions for
+  the owner": each with the options, your recommendation, and what the UI tasks would do by default.
+- If the design and the requirements disagree anywhere you look, the requirements win: do not settle it
+  yourself, list it under "Decisions for the orchestrator" in RESULT.md.
+- Run no git writes. Write only inside your task folder.
+
 ## Report
 Keep `PROGRESS.md` in your task folder current as you work: a dated line for each step *finished*,
 each decision made and why, and what you are about to do next, so another agent could pick up where
