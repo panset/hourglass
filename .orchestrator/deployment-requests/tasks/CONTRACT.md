@@ -31,6 +31,22 @@ build: `docs/design/deployment-requests.md`. The requirements it answers:
   `e2e/README.md` ("Other host ports").
 - The working tree holds untracked `.orchestrator` log files from earlier jobs. Leave them alone.
 
+## Phase B additions (the owner's kick-off message of 2026-12-29, in `INTENT.md`; these win over the rules above)
+- The requirements win over the design. The design's last review fixes and the reworded requirements
+  were not independently checked, so treat the design as fallible. If the design contradicts the
+  requirements, or cannot work as written, **stop at that point and report it**: do not build your own
+  alternative. Only where the design is merely silent on a detail do you choose the simplest option that
+  meets the pass criteria, and list it under "Decisions for the orchestrator".
+- If your card says a task must change no existing assertion and you find you must, stop and report.
+- Build decisions are numbered in `docs/decisions.md` from D138, by the orchestrator. D125, D129 to D132
+  and D134 stand as designed.
+- Work is on branch `feat/deployment-requests`. You run no git writes of any kind: no add, commit,
+  stash, reset, restore, checkout, switch, worktree, tag or push. Reading (`status`, `diff`, `log`,
+  `show`) is fine. A verifier that makes a deliberate break restores it by hand from a copy it took.
+- Never bind ports 8080 or 8081, and never stop a process or container you did not start.
+- Scratch files outside the repo go under `/private/tmp/claude-501/s/289471984867/scratchpad/`.
+- Your work is checked by a verifier that has not seen it and reads the code, not your RESULT.md.
+
 ## Git
 Do not commit, push, tag, switch branches, stash or reset. The orchestrator does all git writes, and
 only when the owner asks.

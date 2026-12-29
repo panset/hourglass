@@ -117,3 +117,117 @@ Decided by the orchestrator, to keep the owner's "task agents never run git writ
 worktree at `v1.9.0` that task 01 needs is created and removed by the orchestrator, not by the agent.
 The first commit holds the files the owner listed (INTENT, PLAN, DECISIONS, CONTRACT, briefs, results);
 the design tasks' `PROGRESS.md` files and `_footer.md` are left untracked.
+
+## 2026-12-29 Task 01 (the v1.9.0 fixture): done, to be verified by 06
+
+- The released image started on a copy of the fixture without migrating. All 30 reads that need no SSO
+  session returned the recorded status; 24 bodies were identical and 6 differed only in fields the check
+  itself moves (session token, last sign-in, server time, poll age, the collector's first poll).
+- Finding, not a stop: at first start the image added one settings row, `seed_state`, which the fixture
+  lacks because the recorder does not go through the application's start. It is the release's documented
+  start-up marker (SET-7), not a migration. Judged by the orchestrator not to be "the upgrade behaving
+  in a way the design did not expect"; told to the owner. Task 05's row-for-row test and verifier 06
+  must account for the row: every fixture row kept, and this one row added by any first start.
+- The image check depends on the date (the stored weights report expires 24 hours after
+  2026-12-29T15:50Z; from January the first start closes December). Verifier 06 is told.
+- The detached `v1.9.0` worktree stays in the scratchpad until 06 has passed.
+
+## 2026-12-29 Task 02 (UX design): done, with three design/requirements disagreements for the owner
+
+The designer reports, and did not settle (tasks/02-ux-design/RESULT.md, "Decisions for the orchestrator"):
+1. DEP-14 asks for phase, message and last-updated time on the holder's Setups row; design H puts only
+   the message there.
+2. DEP-7 says the holder's undeployed hold reads "Acquired" on every page; the design changes the badge
+   on Setups only (D132), and `/me/holds` gains only `open_request`, so My usage cannot follow.
+3. DEP-5 says a blank secret means the service's default; design B1 lets a secret be required and B2
+   refuses a blank required field.
+The owner's rule: the requirements win, stop and tell the owner. Told to the owner the same turn. The
+review (03, fable) is asked to confirm or refute each. Work that does not touch these points carries on
+(04, 05, 06: storage and upgrade). Task 07 (the form's validation, point 3) does not start until the
+owner has answered. The designer also lists API fields the UI needs that the design does not name, for
+tasks 07, 09, 10 and 14 (UX.md section 15): adding them changes the design, so they go to the owner at
+the UX checkpoint with the five open questions.
+
+## 2026-12-29 Task 04 stopped on a fixed count the plan did not list; allowed, REVIEW
+
+Task 04 wrote migration `0012` and stopped, as its card says, because two existing assertions outside
+its list fail with any new migration: the two `schema_migrations` row counts (`len(want)+3`) in
+`internal/store/migrate0009_test.go`. Decided by the orchestrator: 04 may move both to `+4` and change
+nothing else in that file. Why: they count migrations applied after schema 8, the same kind of count the
+plan already moves with the migration; `./ci.sh` cannot pass otherwise. The design's Compatibility list
+and D127 name six tests and miss this one; the design is not edited (that needs the owner). To be
+recorded in `docs/decisions.md` as a REVIEW decision, told to the owner, and checked by verifier 06.
+The same agent was resumed with its context. Its migration choices where the design is silent (CHECK
+constraints on five columns; no foreign key on `replaces` and `deployment_calls.request_id`; null
+`request_id` and `setup_name` for a test call) stand as "simplest option" until 06 has checked them.
+
+## 2026-12-29 Task 04 (migration 0012, store, formats, mode): done, to be verified by 06
+
+`./ci.sh` passes; the agent reports 885 top-level Go tests (2138 with subtests), none failed or skipped.
+Only the plan's counts and lists moved, plus the two lines allowed above. Carried forward:
+- **For the owner, before task 13 (possible design/requirements disagreement).** The design prunes ended
+  requests after 90 days. If an undeploy succeeded with "release when deleted" and the provider still
+  reports the setup 90 days later, the prune would remove the request and the hold would never be
+  released; DEP-19 sets no such limit. The agent recommends that the prune keep the latest request of an
+  active hold. The store's prune follows the design for now and nothing calls it yet. Not settled.
+- **For the briefs of 08 and 10.** Log a call row for every submit attempt, and set `CreatedAt` when the
+  request is stored: the id prune and "latest request" depend on both.
+
+## 2026-12-29 Task 05 (upgrade tests): done, to be verified by 06
+
+The agent reports the upgrade from `v1.9.0` behaved as the design expects: every row kept, all 361
+recorded responses equal with an empty allow-list, no product code, fixture or existing assertion
+changed; `./ci.sh` exit 0, 890 top-level Go tests (2143 with subtests). Its stated gaps, passed to 06 to
+judge: rows a start may add (the migration's row, `seed_state`, one collector run per start); responses
+compared as decoded JSON, not byte for byte; events not compared.
+
+## 2026-12-29 Task 03 (UX review, fable): approve with required changes
+
+2 blockers, 13 should fix, 14 polish; none of the nine walkthroughs ends in a dead end. Both blockers
+are contract points for the owner: B1, the designer's default for open question 2 (a confirmation before
+Release during a deploy) goes against DEP-19, so the UI tasks build the requirements' reading until the
+owner says otherwise; B2, DEP-7 has no screen on My usage. The reviewer finds all three reported
+disagreements real: DEP-14 narrowly (no API change needed); DEP-7 needs one optional field on
+`/me/holds` or a reworded DEP-7; DEP-5 is a gap the design never closes. Eight questions for the owner.
+Also: the design promises admins the status code of a failed call, and `deployment_calls` has no column
+for it; the reviewer suggests keeping it in `message`. For the owner with the other unnamed fields.
+Unproven: no width measured in a browser; nobody opened the sample-screen canvas. 02b: the same designer
+is resumed with `tasks/02-ux-design/BRIEF-02b.md`.
+
+## 2026-12-29 Task 02b done; the UX checkpoint is reached
+
+The designer applied 27 of the review's 29 findings in full and two polish items in part; none declined.
+`UX.md` section 17 holds eight questions for the owner. Put to the owner the same turn, with the 90-day
+prune against DEP-19 (from task 04). What waits on which answer: task 07 on question 5 (a required
+secret) and question 8 (fields the design does not name; also 08, 09, 10, 14); task 13 on the prune;
+task 14 and 17b on question 3 (My usage); every UI task on all of them. The UX pass is committed after
+06 has finished, so that the verifier's before-and-after `git status` is not disturbed.
+
+## 2026-12-29 The owner's answers at the UX checkpoint
+
+The owner: "I accept your recommendations". Read as the recommended option of each of the nine
+questions: 1a 2a 3a 4a 5a 6a 7a 8b 9a; the table is in `tasks/OWNER-ANSWERS-UX.md`, and the reading was
+stated back to the owner. Two answers change requirements (2: DEP-19 gains a confirmation before Release
+while a deploy is starting or in progress; 6: DEP-14 shows nothing on the row after a confirmed
+success); 7 rewords DEP-5 to allow a Show button; the rest change the design only.
+
+Decided by the orchestrator, added to the plan (not in the original task list, needed to carry the
+answers): 03c, an opus task that writes revised copies of the requirements and the design, the decision
+rows D138 to D140 and the card amendments; 02c, the designer applies the answers to `UX.md`; 03d, a fable
+check of both before anything is installed. The copies are written in the task folder, not in place,
+because verifier 06 is running tests in the tree; the orchestrator installs them after 06 and 03d.
+
+## 2026-12-29 Task 02c (answers applied to UX.md): done, to be checked by 03d
+
+All nine answers are in `UX.md` as the specification. Two places go past the letter of an answer and
+are put to the owner: Release also asks first when a deploy is overdue (answer 2 named "starting or in
+progress"); answer 6 is applied to undeploys as well as deploys. Note for task 07: the admin form's read
+and save must return `revision`, or the overwrite check of answer 8(b) cannot work.
+
+## 2026-12-29 Task 03c (answers folded into copies): done, to be checked by 03d
+
+Three requirement ids (DEP-5, DEP-14, DEP-19) and 19 design sections changed in the copies; no change
+to migration `0012`; the route count per task is unchanged. Reported as not fully carried: nothing
+stored says a success was once confirmed, so after a manual undeploy the row could show the old deploy
+status again; and a holder who no longer has the feature cannot see an admin's reason. `UX.md` 2.2 and
+the design copy differ in three row cases. All passed to 03d to judge. Nothing is installed yet.

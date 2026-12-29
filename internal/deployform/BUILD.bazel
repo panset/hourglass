@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "deployform",
+    srcs = ["format.go"],
+    importpath = "github.com/panset/hourglass/internal/deployform",
+    visibility = ["//:__subpackages__"],
+)
+
+go_test(
+    name = "deployform_test",
+    srcs = ["format_test.go"],
+    data = glob(["testdata/**"]),
+    embed = [":deployform"],
+)

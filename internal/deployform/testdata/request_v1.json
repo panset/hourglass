@@ -1,0 +1,23 @@
+{
+  "format_version": 1,
+  "form_json": {
+    "fields": [
+      {"key": "channel", "label": "Channel", "type": "choice"},
+      {"key": "replicas", "label": "Replicas", "type": "choice"},
+      {"key": "build", "label": "Build", "type": "text",
+       "presets": [{"key": "latest_passed", "label": "Latest that passed checks"}]},
+      {"key": "note", "label": "Note", "type": "text"},
+      {"key": "access_code", "label": "Access code", "type": "secret"},
+      {"key": "keep_logs", "label": "Keep logs", "type": "checkbox"}
+    ]
+  },
+  "answers_json": {
+    "channel": {"choice": "next"},
+    "replicas": {"choice": "3"},
+    "build": {"preset": "latest_passed"},
+    "note": {"text": "latest_passed"},
+    "access_code": {"secret_given": true},
+    "keep_logs": {"checked": false}
+  },
+  "resolved_json": {"build": "build-207"}
+}

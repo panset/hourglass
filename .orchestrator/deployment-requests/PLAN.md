@@ -28,14 +28,17 @@ paths. No push, tag or pull request without asking the owner.
 
 | # | Task | Kind | Model | Depends on | Writes to | Closes | Status |
 |---|---|---|---|---|---|---|---|
-| 01 | Record the `v1.9.0` upgrade fixture, before any schema change | build | opus | go-ahead | `testdata/upgrade-v1.9.0/`, root `BUILD.bazel` | DEP-30 (fixture) | pending |
-| 02 | UX design of every user-facing page and dialog: `UX.md` | design | opus | go-ahead | tasks/02-ux-design/ | - | pending |
-| 03 | Senior UX designer's review of 02 | verify | fable | 02 | tasks/03-ux-review/ | - | pending |
-| 02b | The designer revises `UX.md` against the review | design | opus | 03 | tasks/02-ux-design/ | - | pending |
-| -- | CHECKPOINT: the owner answers the UX pass's open questions | orchestrator | - | 02b | DECISIONS.md | - | pending |
-| 04 | Migration `0012`, store queries, format versions, the mode setting; the fixed counts of existing tests moved forward | build | opus | 01 | `internal/store`, `internal/deployform` (versions only), `internal/settings`, the two files `internal/app/upgrade_v161_test.go` and `upgrade_v110_test.go` | DEP-30 (migration, formats), DEP-1 (off by default) | pending |
-| 05 | Upgrade tests on the `v1.9.0` fixture | build | opus | 01, 04 | `internal/app`, `internal/api`, `internal/store` tests | DEP-30, DEP-24 | pending |
-| 06 | VERIFY the migration, independently; real `v1.9.0` image to the new binary and back | verify | fable | 05 | (read-only) | - | pending |
+| 01 | Record the `v1.9.0` upgrade fixture, before any schema change | build | opus | go-ahead | `testdata/upgrade-v1.9.0/`, root `BUILD.bazel` | DEP-30 (fixture) | done (awaits 06) |
+| 02 | UX design of every user-facing page and dialog: `UX.md` | design | opus | go-ahead | tasks/02-ux-design/ | - | done (awaits 03): 5 open questions, 3 design/requirements disagreements reported |
+| 03 | Senior UX designer's review of 02 | verify | fable | 02 | tasks/03-ux-review/ | - | done: approve with required changes (2 blockers for the owner, 13 should fix, 14 polish); 8 questions for the owner |
+| 02b | The designer revises `UX.md` against the review | design | opus | 03 | tasks/02-ux-design/ | - | done: 27 of 29 findings applied in full, 2 polish in part, none declined (`RESULT-02b.md`) |
+| -- | CHECKPOINT: the owner answers the UX pass's open questions | orchestrator | - | 02b | DECISIONS.md | - | done 2026-12-29: the owner accepted the recommended option of all nine (1a 2a 3a 4a 5a 6a 7a 8b 9a); see `tasks/OWNER-ANSWERS-UX.md` |
+| 03c | Fold the owner's nine checkpoint answers into copies of the requirements and the design; decision rows D138 to D140; card amendments | design | opus | UX checkpoint | tasks/03c-owner-answers/ (the orchestrator installs the copies) | - | done (awaits 03d): 3 requirement ids and 19 design sections changed; two points not fully carried |
+| 02c | The designer applies the owner's answers to `UX.md` | design | opus | UX checkpoint | tasks/02-ux-design/ | - | done (awaits 03d); two extensions of the answers put to the owner |
+| 03d | VERIFY 03c and 02c: each answer carried, nothing else changed | verify | fable | 03c, 02c | (read-only) | - | running |
+| 04 | Migration `0012`, store queries, format versions, the mode setting; the fixed counts of existing tests moved forward | build | opus | 01 | `internal/store`, `internal/deployform` (versions only), `internal/settings`, the two files `internal/app/upgrade_v161_test.go` and `upgrade_v110_test.go` | DEP-30 (migration, formats), DEP-1 (off by default) | done (awaits 06) |
+| 05 | Upgrade tests on the `v1.9.0` fixture | build | opus | 01, 04 | `internal/app`, `internal/api`, `internal/store` tests | DEP-30, DEP-24 | done (awaits 06) |
+| 06 | VERIFY the migration, independently; real `v1.9.0` image to the new binary and back | verify | fable | 05 | (read-only) | - | running |
 | 07 | The form: definition, validation, answers, admin form routes, the genericity rule | build | opus | 06 | `internal/deployform`, `internal/api`, openapi, schema, `tools/` | DEP-2, DEP-3, DEP-4 (server) | pending |
 | 08 | The receiver: interface, webhook, fake and conformance, the call path with redaction, the call log, the test request | build | opus | 07 | `pkg/hourglass`, `hooks/webhook`, `pkg/hourglasstest`, `internal/deployments`, `internal/app`, `internal/api`, openapi, schema | DEP-21 (submit), DEP-28, DEP-5 (call path) | pending |
 | 09 | The setting, testers, availability, the admin status | build | opus | 08 | `internal/deployments`, `internal/api`, openapi, schema | DEP-1 (setting), DEP-27 (admin side), DEP-29 | pending |

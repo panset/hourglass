@@ -4,6 +4,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "settings",
     srcs = [
+        "automation.go",
         "managers.go",
         "settings.go",
     ],
@@ -19,6 +20,7 @@ go_library(
 go_test(
     name = "settings_test",
     srcs = [
+        "automation_test.go",
         "managers_test.go",
         "settings_test.go",
     ],

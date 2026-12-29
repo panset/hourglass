@@ -48,6 +48,19 @@ it must finish before any schema or product code changes (requirement DEP-30).
    after signing in with the recorded password, and the service tokens') with `responses.json`. Write
    what matched and what could not be compared into the README. Stop and remove the container.
 
+## Phase B addendum (2026-12-29; this overrides the steps above where they differ)
+- The owner's rule for the build: task agents run no git writes at all. The detached worktree at tag
+  `v1.9.0` already exists, made by the orchestrator:
+  `/private/tmp/claude-501/s/289471984867/scratchpad/hourglass-v1.9.0`. Use it for step 1. Do not run
+  `git worktree add`, `remove` or `prune`; leave the worktree in place when you finish (step 5's "Remove
+  the worktree" is the orchestrator's). Keep other scratch files under
+  `/private/tmp/claude-501/s/289471984867/scratchpad/`.
+- The main tree is on branch `feat/deployment-requests`; its product code is still exactly `v1.9.0`.
+- If the released image does anything the design did not expect (it migrates, refuses the database, or
+  its answers differ from the recorded ones), do not work around it: record exactly what happened and
+  report it under "Decisions for the orchestrator". The owner wants to hear about it.
+- An independent verifier that has not seen your work will re-run the recording and the image check.
+
 ## Scope
 May read: the whole repo. May write: `testdata/upgrade-v1.9.0/`, the `exports_files` list in the root
 `BUILD.bazel`, your task folder, and a scratch directory outside the repo for the worktree.

@@ -110,8 +110,9 @@ func schemaVersion(t *testing.T, db string) int {
 	return v
 }
 
-// v161NewTables are the tables of 0009_manager_roles.sql.
-var v161NewTables = []string{"manager_monthly_tokens", "reporting_lines", "team_token_ledger", "transfers"}
+// v161NewTables are the tables of 0009_manager_roles.sql and
+// 0012_deployment_requests.sql.
+var v161NewTables = []string{"deployment_calls", "deployment_form", "deployment_request_ids", "deployment_requests", "deployment_testers", "manager_monthly_tokens", "reporting_lines", "team_token_ledger", "transfers"}
 
 // UPG-4 (start): the application's Run, started on a copy of v1.6.1's database
 // with v1.6.1's configuration (no new key), migrates it to the
@@ -132,13 +133,13 @@ func TestUPG4_ApplicationStartsOnV161DatabaseMigratesAndRestartsClean(t *testing
 	if err := r.stop(); err != nil {
 		t.Fatal(err)
 	}
-	if v := schemaVersion(t, db); v != 11 || v != store.SchemaVersion() {
-		t.Fatalf("schema version %d after the start, want 11 (store.SchemaVersion() %d)", v, store.SchemaVersion())
+	if v := schemaVersion(t, db); v != 12 || v != store.SchemaVersion() {
+		t.Fatalf("schema version %d after the start, want 12 (store.SchemaVersion() %d)", v, store.SchemaVersion())
 	}
 	mig := dumpTables(t, db, nil)
-	if len(mig.rows["schema_migrations"]) != len(before.rows["schema_migrations"])+3 {
-		t.Errorf("schema_migrations has %d rows after the start, want %d: three migrations should be applied",
-			len(mig.rows["schema_migrations"]), len(before.rows["schema_migrations"])+3)
+	if len(mig.rows["schema_migrations"]) != len(before.rows["schema_migrations"])+4 {
+		t.Errorf("schema_migrations has %d rows after the start, want %d: four migrations should be applied",
+			len(mig.rows["schema_migrations"]), len(before.rows["schema_migrations"])+4)
 	}
 	h, _ := sql.Open("sqlite", "file:"+db+"?mode=ro")
 	var ic string
@@ -282,8 +283,8 @@ func TestUPG4_OpenKeepsEveryRowRoleBalanceAndSetting(t *testing.T) {
 					t.Errorf("schema_migrations: the row %q of v1.6.1 is gone or changed", x)
 				}
 			}
-			if len(got) != len(want)+3 {
-				t.Errorf("schema_migrations has %d rows, want %d", len(got), len(want)+3)
+			if len(got) != len(want)+4 {
+				t.Errorf("schema_migrations has %d rows, want %d", len(got), len(want)+4)
 			}
 			continue
 		}
