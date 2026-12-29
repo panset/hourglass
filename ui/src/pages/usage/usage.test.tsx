@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -204,6 +204,49 @@ describe("My usage page", () => {
     });
   });
 
+  it("HOLD-10 offers from Current holds, then cancels the same offer version", async () => {
+    let current = hold;
+    const { calls } = mockApi({
+      ...okRoutes(),
+      "GET /api/v1/me/holds": () => ({ holds: [current] }),
+      "GET /api/v1/holds/7/transfer-recipients": { recipients: [{ name: "Sam Lee", email: "sam@example.test" }] },
+      "POST /api/v1/holds/7/transfer": () => {
+        current = current.transfer_to ? hold : { ...hold, transfer_to: "Sam Lee", offer_version: 5 };
+        return new Response(null, { status: 204 });
+      },
+    });
+    mount();
+    const actions = (await screen.findByRole("button", { name: "Release" })).closest("td")!;
+    await userEvent.click(within(actions).getByRole("button", { name: "Transfer" }));
+    const input = screen.getByRole("combobox", { name: /sign-in email/ });
+    await userEvent.type(input, "Sam Lee");
+    await userEvent.click(await screen.findByRole("option", { name: /Sam Lee.*sam@example.test/ }));
+    expect(calls.some((c) => c.url.endsWith("transfer-recipients?q=Sam%20Lee"))).toBe(true);
+    expect(input).toHaveValue("sam@example.test");
+    await userEvent.click(screen.getByRole("button", { name: "Offer transfer" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Transfer pending" }));
+    expect(screen.getByText(/Waiting for Sam Lee/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel transfer" }));
+    expect(await screen.findByRole("button", { name: "Transfer" })).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([
+      { action: "offer", email: "sam@example.test" }, { action: "cancel", offer_version: 5 },
+    ]);
+  });
+
+  it("HOLD-10 a replaced offer invalidates the dialog on My usage", async () => {
+    let version = 1;
+    mockApi({
+      ...okRoutes(),
+      "GET /api/v1/me/holds": () => ({ holds: [{ ...hold, transfer_to: "Sam Lee", offer_version: version }] }),
+    });
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Transfer pending" }));
+    version++;
+    fireEvent.focus(window);
+    expect(await screen.findByRole("dialog", { name: "Transfer changed" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel transfer" })).toBeNull();
+  });
+
   it("HOLD-2 Release posts to the hold with the CSRF header and refetches", async () => {
     const { calls } = mockApi({ ...okRoutes(), "POST /api/v1/holds/7/release": { ...hold, active: false } });
     mount();
@@ -242,6 +285,7 @@ describe("My usage page", () => {
     mount();
     expect(await screen.findByText("Releasing")).toBeInTheDocument();
     expect(screen.getByText(/requested/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Transfer" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
   });
 

@@ -625,6 +625,43 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/holds/{id}/transfer-recipients:
+    get:
+      operationId: listTransferRecipients
+      tags: [Holds]
+      summary: Find eligible recipients by name or sign-in email
+      description: Only the owner of an active hold without a pending transfer or release may search. Matches a nonblank substring, ignoring case.
+      x-roles: role
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: q
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+      responses:
+        '200':
+          description: Matching active SSO users with unique addresses, excluding the owner.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recipients]
+                properties:
+                  recipients:
+                    type: array
+                    items: {$ref: '#/components/schemas/TransferRecipient'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/v1/holds/{id}/transfer:
     post:
       operationId: transferHold
@@ -634,7 +671,7 @@ paths:
         The owner offers an active hold by the recipient's sign-in email.
         Only that recipient may accept, subject to the usual acquisition
         checks. Either party can cancel. Acceptance and cancellation require
-        the offer_version from the setups list. A replaced offer returns 409.
+        the offer_version from the setups list or your active holds. A replaced offer returns 409.
         No transfer during release. Charges are split at acceptance time.
         Acceptance keeps deployment and metering continuous. Refresh the
         setups list for the new hold ID. No infrastructure changes.
@@ -2432,6 +2469,8 @@ components:
         setup_id: {type: integer, format: int64}
         setup_name: {type: string}
         setup_labels: {$ref: '#/components/schemas/Labels'}
+        transfer_to: {type: string, description: Display name of the pending recipient on your active hold.}
+        offer_version: {type: integer, format: int64, minimum: 1, description: Pending transfer version for cancellation.}
         user_id: {type: integer, format: int64}
         active: {type: boolean}
         weight:
@@ -2631,6 +2670,12 @@ components:
           type: array
           description: Up to 7 days of samples, oldest first.
           items: {$ref: '#/components/schemas/PressurePoint'}
+    TransferRecipient:
+      type: object
+      required: [name, email]
+      properties:
+        name: {type: string}
+        email: {type: string}
     HoldTransfer:
       type: object
       required: [action]

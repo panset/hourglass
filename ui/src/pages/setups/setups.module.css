@@ -54,6 +54,21 @@
 .tokenRemove:hover { color: var(--color-accent); }
 
 .overdrawn { color: var(--color-amber-text); font-weight: 600; }
+.ownerActions { display: inline-flex; gap: 8px; white-space: nowrap; }
+.recipients {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  max-height: min(220px, 32vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--color-bg);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+}
+.recipients li { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; cursor: pointer; overflow-wrap: anywhere; }
+.recipients li:hover, .recipients li[aria-selected="true"] { background: var(--color-panel); box-shadow: inset 3px 0 var(--color-accent); }
+.recipients li span { font-size: var(--fs-13); color: var(--color-muted); }
 .actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
 /* Every row as tall as a row with a button, so rows with and without an action are the same height. */
 .withActions td { height: calc(var(--control-h) + 20px); }
