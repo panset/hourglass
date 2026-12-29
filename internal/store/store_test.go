@@ -159,7 +159,7 @@ func TestSchemaColumnsMatchSpec(t *testing.T) {
 		"deployment_form":        {"id", "revision", "format_version", "definition_json", "updated_by", "updated_at"},
 		"deployment_request_ids": {"id"},
 		"deployment_testers":     {"user_id", "added_by", "added_at"},
-		"deployment_requests":    {"id", "replaces", "hold_id", "setup_id", "user_id", "action", "phase", "run_at", "due_at", "release_when_deleted", "format_version", "form_json", "answers_json", "status_message", "status_observed_at", "status_received_at", "status_service", "resolved_json", "end_reason", "ended_by", "end_note", "created_mode", "created_at", "updated_at", "ended_at"},
+		"deployment_requests":    {"id", "replaces", "hold_id", "setup_id", "user_id", "action", "phase", "run_at", "due_at", "release_when_deleted", "format_version", "form_json", "answers_json", "status_message", "status_observed_at", "status_received_at", "status_service", "resolved_json", "confirmed_at", "end_reason", "ended_by", "end_note", "created_mode", "created_at", "updated_at", "ended_at"},
 		"deployment_calls":       {"id", "at", "kind", "action", "request_id", "setup_name", "user_id", "outcome", "reason", "message", "duration_ms"},
 	}
 	s := openTemp(t)

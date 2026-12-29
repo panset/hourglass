@@ -312,6 +312,134 @@ func TestHoldsToReleaseAfterUndeploy(t *testing.T) {
 	check("the hold has ended")
 }
 
+// DEP-14: a poll confirms a success once. Only the latest request of an active
+// hold can be confirmed, by a poll that started after the report, and nothing
+// clears or moves the time.
+func TestDEP14_ConfirmedAtIsSetOnceAndNeverCleared(t *testing.T) {
+	reported := t0.Add(time.Minute)
+	poll := reported.Add(time.Minute)
+	confirm := func(e *deploymentEnv, at time.Time, ids ...int64) {
+		e.t.Helper()
+		must(0, e.Tx(ctx, func(tx *Tx) error { return tx.ConfirmDeploymentRequests(ctx, ids, at) }))
+	}
+	same := func(t *testing.T, what string, got, want DeploymentRequest) {
+		t.Helper()
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v\nwant %+v", what, got, want)
+		}
+	}
+
+	t.Run("set once", func(t *testing.T) {
+		e := newDeploymentEnv(t)
+		in := e.request(t0)
+		in.ConfirmedAt = &poll // an insert does not write it
+		d := e.insert(in)
+		if d.ConfirmedAt != nil {
+			t.Errorf("confirmed when inserted: %v", d.ConfirmedAt)
+		}
+		if d = e.report(d.ID, DeploymentSucceeded, reported); d.ConfirmedAt != nil {
+			t.Errorf("confirmed by the report: %v", d.ConfirmedAt)
+		}
+		other := newSetup(t, e.Store, "lab-04")
+		second := e.request(t0)
+		second.SetupID, second.HoldID = other, must(e.CreateHold(ctx, other, e.user.ID, t0)).ID
+		second = e.insert(second)
+		second = e.report(second.ID, DeploymentSucceeded, reported)
+
+		confirm(e, poll) // no ids
+		same(t, "after a poll that confirms nothing", must(e.GetDeploymentRequest(ctx, d.ID)), d)
+		confirm(e, poll, d.ID)
+		d.ConfirmedAt = &poll // and no other column, updated_at included
+		same(t, "confirmed", must(e.GetDeploymentRequest(ctx, d.ID)), d)
+		same(t, "a request that was not named", must(e.GetDeploymentRequest(ctx, second.ID)), second)
+
+		later := poll.Add(time.Hour)
+		confirm(e, later, d.ID, second.ID)
+		same(t, "confirmed twice", must(e.GetDeploymentRequest(ctx, d.ID)), d)
+		second.ConfirmedAt = &later
+		same(t, "named beside a confirmed one", must(e.GetDeploymentRequest(ctx, second.ID)), second)
+
+		// What may still be tried on the request, or happen to its hold, keeps it.
+		if _, err := e.SetDeploymentStatus(ctx, d.ID, DeploymentStatus{Phase: DeploymentFailed, ObservedAt: later, ReceivedAt: later}); !errors.Is(err, ErrConflict) {
+			t.Errorf("a report on a confirmed request: %v", err)
+		}
+		e.insert(e.request(later))
+		must(0, e.ReleaseHold(ctx, e.hold.ID, &e.user.ID, "", later))
+		same(t, "after a later request and the release", must(e.GetDeploymentRequest(ctx, d.ID)), d)
+	})
+
+	for _, phase := range []string{DeploymentScheduled, DeploymentDue, DeploymentInProgress, DeploymentFailed, DeploymentCancelled} {
+		t.Run("not set when "+phase, func(t *testing.T) {
+			e := newDeploymentEnv(t)
+			var d DeploymentRequest
+			switch phase {
+			case DeploymentScheduled:
+				d = e.scheduled(t0, t0.Add(time.Hour))
+			case DeploymentDue:
+				d = e.insert(e.request(t0))
+			case DeploymentCancelled:
+				d = e.insert(e.request(t0))
+				d = must(e.CancelDeploymentRequest(ctx, d.ID, []string{DeploymentDue}, DeploymentEndHolder, nil, "", reported))
+			default:
+				d = e.report(e.insert(e.request(t0)).ID, phase, reported)
+			}
+			confirm(e, poll, d.ID)
+			if d.ConfirmedAt != nil {
+				t.Errorf("confirmed before any poll: %v", d.ConfirmedAt)
+			}
+			same(t, "after the poll", must(e.GetDeploymentRequest(ctx, d.ID)), d)
+		})
+	}
+
+	// Each case starts from a success the poll can confirm, and breaks one
+	// condition of the query.
+	for _, c := range []struct {
+		name  string
+		at    time.Time
+		do    func(e *deploymentEnv, d DeploymentRequest)
+		found bool
+	}{
+		{"a success", poll, nil, true},
+		{"reported just before the poll", reported.Add(time.Millisecond), nil, true},
+		{"on a hold pending release", poll, func(e *deploymentEnv, _ DeploymentRequest) {
+			must(e.SetReleaseRequested(ctx, e.hold.ID, reported))
+		}, true},
+		{"confirmed already", poll, func(e *deploymentEnv, d DeploymentRequest) { confirm(e, poll, d.ID) }, false},
+		{"reported when the poll started", reported, nil, false},
+		{"reported after the poll started", reported.Add(-time.Millisecond), nil, false},
+		// Stored at the same moment: the id then says which is the latest.
+		{"not the latest", poll, func(e *deploymentEnv, _ DeploymentRequest) { e.insert(e.request(t0)) }, false},
+		{"not the latest, which failed", poll, func(e *deploymentEnv, _ DeploymentRequest) {
+			e.report(e.insert(e.request(t0)).ID, DeploymentFailed, reported)
+		}, false},
+		{"the hold has ended", poll, func(e *deploymentEnv, _ DeploymentRequest) {
+			must(0, e.ReleaseHold(ctx, e.hold.ID, &e.user.ID, "", reported))
+		}, false},
+	} {
+		t.Run("query/"+c.name, func(t *testing.T) {
+			e := newDeploymentEnv(t)
+			d := e.report(e.insert(e.request(t0)).ID, DeploymentSucceeded, reported)
+			if c.do != nil {
+				c.do(e, d)
+			}
+			var want []DeploymentRequest
+			if c.found {
+				want = append(want, d)
+			}
+			if got := must(e.DeploymentRequestsToConfirm(ctx, c.at)); len(got) != len(want) || (c.found && !reflect.DeepEqual(got, want)) {
+				t.Errorf("can confirm %+v\nwant %+v", got, want)
+			}
+		})
+	}
+	t.Run("query/failed", func(t *testing.T) {
+		e := newDeploymentEnv(t)
+		e.report(e.insert(e.request(t0)).ID, DeploymentFailed, reported)
+		if got := must(e.DeploymentRequestsToConfirm(ctx, poll)); len(got) != 0 {
+			t.Errorf("can confirm %+v, want nothing", got)
+		}
+	})
+}
+
 func TestDeploymentRequestLists(t *testing.T) {
 	e := newDeploymentEnv(t)
 	if _, err := e.LatestDeploymentRequest(ctx, e.hold.ID); !errors.Is(err, ErrNotFound) {

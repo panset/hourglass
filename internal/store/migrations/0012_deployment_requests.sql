@@ -50,6 +50,7 @@ CREATE TABLE deployment_requests (
     status_received_at   TEXT,
     status_service       TEXT,                   -- service account name
     resolved_json        TEXT,
+    confirmed_at         TEXT,                   -- the first successful poll that agreed with a success; never cleared
     end_reason           TEXT,
     ended_by             INTEGER REFERENCES users (id),
     end_note             TEXT,

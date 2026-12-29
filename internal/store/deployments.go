@@ -169,9 +169,10 @@ type DeploymentRequest struct {
 	StatusMessage      string
 	StatusObservedAt   *time.Time // nil before the first report
 	StatusReceivedAt   *time.Time
-	StatusService      string // service account name
-	ResolvedJSON       string // empty when none was reported
-	EndReason          string // a DeploymentEnd value, only when cancelled
+	StatusService      string     // service account name
+	ResolvedJSON       string     // empty when none was reported
+	ConfirmedAt        *time.Time // the first poll that agreed with a success; never cleared
+	EndReason          string     // a DeploymentEnd value, only when cancelled
 	EndedBy            *int64
 	EndNote            string // the admin's reason
 	CreatedMode        string // testing or on
@@ -187,7 +188,7 @@ func (r DeploymentRequest) Open() bool {
 
 const deploymentRequestCols = `id, replaces, hold_id, setup_id, user_id, action, phase, run_at, due_at,
 	release_when_deleted, format_version, form_json, answers_json, status_message, status_observed_at,
-	status_received_at, status_service, resolved_json, end_reason, ended_by, end_note, created_mode,
+	status_received_at, status_service, resolved_json, confirmed_at, end_reason, ended_by, end_note, created_mode,
 	created_at, updated_at, ended_at`
 
 func scanDeploymentRequest(r rowScanner) (DeploymentRequest, error) {
@@ -195,12 +196,13 @@ func scanDeploymentRequest(r rowScanner) (DeploymentRequest, error) {
 		d                                        DeploymentRequest
 		replaces, endedBy                        sql.NullInt64
 		runAt, dueAt, observed, received, ended  sql.NullString
+		confirmed                                sql.NullString
 		message, service, resolved, reason, note sql.NullString
 		created, updated                         string
 	)
 	err := r.Scan(&d.ID, &replaces, &d.HoldID, &d.SetupID, &d.UserID, &d.Action, &d.Phase, &runAt, &dueAt,
 		&d.ReleaseWhenDeleted, &d.FormatVersion, &d.FormJSON, &d.AnswersJSON, &message, &observed,
-		&received, &service, &resolved, &reason, &endedBy, &note, &d.CreatedMode,
+		&received, &service, &resolved, &confirmed, &reason, &endedBy, &note, &d.CreatedMode,
 		&created, &updated, &ended)
 	if err != nil {
 		return d, err
@@ -211,7 +213,8 @@ func scanDeploymentRequest(r rowScanner) (DeploymentRequest, error) {
 	for _, c := range []struct {
 		from sql.NullString
 		to   **time.Time
-	}{{runAt, &d.RunAt}, {dueAt, &d.DueAt}, {observed, &d.StatusObservedAt}, {received, &d.StatusReceivedAt}, {ended, &d.EndedAt}} {
+	}{{runAt, &d.RunAt}, {dueAt, &d.DueAt}, {observed, &d.StatusObservedAt}, {received, &d.StatusReceivedAt},
+		{confirmed, &d.ConfirmedAt}, {ended, &d.EndedAt}} {
 		if *c.to, err = parseNullTime(c.from); err != nil {
 			return d, err
 		}
@@ -236,9 +239,9 @@ func (s *Store) NextDeploymentRequestID(ctx context.Context) (int64, error) {
 }
 
 // InsertDeploymentRequest stores a new request, scheduled or due. The columns
-// of its status and its end are not written. CreatedAt is the time it is
-// stored, and becomes updated_at too. It returns ErrRequestOpen when the hold
-// already has an open request.
+// of its status, its confirmation and its end are not written. CreatedAt is
+// the time it is stored, and becomes updated_at too. It returns ErrRequestOpen
+// when the hold already has an open request.
 func (q *queries) InsertDeploymentRequest(ctx context.Context, d DeploymentRequest) error {
 	if d.Phase != DeploymentScheduled && d.Phase != DeploymentDue {
 		return fmt.Errorf("store: a deployment request cannot start as %q", d.Phase)
@@ -441,6 +444,34 @@ func (q *queries) HoldsToReleaseAfterUndeploy(ctx context.Context) ([]int64, err
 		AND NOT EXISTS (SELECT 1 FROM deployment_requests later WHERE later.hold_id = r.hold_id
 			AND (later.created_at, later.id) > (r.created_at, r.id))
 		ORDER BY r.hold_id`)
+}
+
+// DeploymentRequestsToConfirm returns the successes a poll that started at
+// polledAt can confirm, by id: not confirmed yet, reported before that poll,
+// and the latest request of an active hold, one pending release included. The
+// caller confirms those whose setup is as the request wanted it (A5).
+func (q *queries) DeploymentRequestsToConfirm(ctx context.Context, polledAt time.Time) ([]DeploymentRequest, error) {
+	return collect(ctx, q.db, scanDeploymentRequest, `SELECT `+deploymentRequestCols+` FROM deployment_requests AS r
+		WHERE phase = 'succeeded' AND confirmed_at IS NULL AND status_received_at < ?
+		AND hold_id IN (SELECT id FROM holds WHERE released_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM deployment_requests later WHERE later.hold_id = r.hold_id
+			AND (later.created_at, later.id) > (r.created_at, r.id))
+		ORDER BY id`, FormatTime(polledAt))
+}
+
+// ConfirmDeploymentRequests records that the poll of polledAt agreed with
+// these successes. A request that is confirmed already, or did not succeed, is
+// left as it is. updated_at does not move: the request itself did not change.
+// It is a method of Tx because the poll chooses the ids in the same
+// transaction.
+func (tx *Tx) ConfirmDeploymentRequests(ctx context.Context, ids []int64, polledAt time.Time) error {
+	for _, id := range ids {
+		if _, err := tx.db.ExecContext(ctx, `UPDATE deployment_requests SET confirmed_at = ?
+			WHERE id = ? AND confirmed_at IS NULL AND phase = 'succeeded'`, FormatTime(polledAt), id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func scanID(r rowScanner) (int64, error) {

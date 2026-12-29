@@ -372,15 +372,25 @@ func TestDEP30_FailedMigration0012LeavesTheDatabaseAsItWas(t *testing.T) {
 	if err := r.stop(); err != nil {
 		t.Fatal(err)
 	}
-	if v := schemaVersion(t, db); v != store.SchemaVersion() {
-		t.Errorf("schema version %d once the index is gone, want %d", v, store.SchemaVersion())
-	}
-	// The planted name was the last one, so every other statement had run.
-	h, err := sql.Open("sqlite", "file:"+db+"?mode=ro")
+	// This start is stopped during its first poll. database/sql then rolls the
+	// cancelled transaction back on a goroutine of its own, so the last
+	// connection of Run can still be closing after Run has returned, and SQLite
+	// locks the file while that close folds the write-ahead log into it. The busy
+	// timeout (that of store.Open) waits for the close; both reads below use this
+	// handle, because a handle without one fails at once with SQLITE_BUSY.
+	h, err := sql.Open("sqlite", "file:"+db+"?mode=ro&_pragma=busy_timeout(10000)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer h.Close()
+	var v int
+	if err := h.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	if v != store.SchemaVersion() {
+		t.Errorf("schema version %d once the index is gone, want %d", v, store.SchemaVersion())
+	}
+	// The planted name was the last one, so every other statement had run.
 	rs, err := h.Query(`SELECT name FROM sqlite_master WHERE name LIKE 'deployment%' ORDER BY rowid`)
 	if err != nil {
 		t.Fatal(err)
