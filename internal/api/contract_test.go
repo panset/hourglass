@@ -21,6 +21,8 @@ import (
 	"github.com/getkin/kin-openapi/routers/legacy"
 
 	"github.com/panset/hourglass/internal/auth"
+	"github.com/panset/hourglass/internal/deployments"
+	"github.com/panset/hourglass/internal/settings"
 	"github.com/panset/hourglass/internal/store"
 	"github.com/panset/hourglass/pkg/hourglass"
 )
@@ -353,6 +355,7 @@ func (c *contract) callBearer(b *backend, method, path, token, body string) *htt
 			req.Header.Set("Content-Type", "application/json")
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
+		req.RemoteAddr = fmt.Sprintf("192.0.2.%d:1234", 1+len(path)%250) // the limit of failed attempts is per address
 		return req
 	}
 	vreq := newReq()
@@ -791,6 +794,49 @@ func TestUI2_ContractResponsesMatchSchemas(t *testing.T) {
 		rec := c.call(w.backend, false, tc.method, tc.path, tc.as, true, tc.body)
 		w.status(rec, tc.status)
 	}
+	// The deployment form (DEP-2): none saved, a save with every kind of field,
+	// the saved form, an invalid one and one saved meanwhile.
+	const formPath = "/api/v1/admin/automation/form"
+	w.must(200, "GET", formPath, &w.adm, "")
+	w.must(200, "PUT", formPath, &w.adm, `{"revision":0,"fields":`+neutralFields+`}`)
+	w.must(200, "GET", formPath, &w.adm, "")
+	w.must(409, "PUT", formPath, &w.adm, `{"revision":0,"fields":[]}`)
+	w.status(c.call(w.backend, false, "PUT", formPath, &w.adm, true, `{"revision":1,"fields":[{"key":"build","label":"Build","type":"choice"}]}`), 400)
+	w.status(w.get("/api/v1/admin/audit?action=automation.form_replace", &w.adm), 200)
+	// A test request (DEP-28): accepted, refused, not delivered with a status,
+	// answers the form refuses, and no receiver configured.
+	const testPath, answers = "/api/v1/admin/automation/test-request", `{"answers":{"channel":{"choice":"next"},"replicas":{"choice":"3"},` +
+		`"build":{"preset":"latest_passed"},"access_code":{"secret":"x9"},"keep_logs":{"checked":true}}}`
+	w.must(200, "POST", testPath, &w.adm, answers)
+	w.receiver.SetAnswer(hourglass.DeploymentAnswer{Message: "No.", Fields: map[string]string{"build": "Not this one."}})
+	w.must(200, "POST", testPath, &w.adm, answers)
+	w.receiver.SetScript(func(context.Context, hourglass.DeploymentCall) (hourglass.DeploymentAnswer, error) {
+		return hourglass.DeploymentAnswer{}, &hourglass.ReceiverError{Reason: hourglass.ReceiverStatus, HTTPStatus: 502}
+	})
+	w.must(200, "POST", testPath, &w.adm, answers)
+	w.must(400, "POST", testPath, &w.adm, `{"answers":{"channel":{"choice":"next"}}}`)
+	bare := newBackend(t, backendOpts{noReceiver: true})
+	bareAdm := bare.session(bare.admin)
+	w.status(c.call(bare, false, "POST", testPath, &bareAdm, true, `{"answers":{}}`), 409)
+	// The setup (DEP-1, DEP-27, DEP-29): nothing in place, then a form, calls,
+	// a mode and a tester; each refusal.
+	const automation = "/api/v1/admin/automation"
+	w.status(c.call(bare, false, "GET", automation, &bareAdm, false, ""), 200)
+	w.status(c.call(bare, false, "PUT", automation+"/mode", &bareAdm, true, `{"mode":"on"}`), 409)
+	w.must(200, "PUT", automation+"/mode", &w.adm, `{"mode":"testing"}`)
+	w.status(c.call(w.backend, false, "PUT", automation+"/mode", &w.adm, true, `{"mode":"always"}`), 400)
+	w.must(201, "POST", automation+"/testers", &w.adm, `{"email":"`+w.devA.user.Email+`"}`)
+	w.must(409, "POST", automation+"/testers", &w.adm, `{"email":"`+w.devA.user.Email+`"}`)
+	w.must(400, "POST", automation+"/testers", &w.adm, `{"email":"nobody@example.test"}`)
+	w.mintServiceAccount("deployment-service", deployments.ScopeRequestsRead, deployments.ScopeRequestsWrite)
+	w.must(200, "GET", automation, &w.adm, "")
+	w.status(w.get("/api/v1/admin/audit?action=automation.mode", &w.adm), 200)
+	w.status(w.get("/api/v1/admin/audit?action=automation.tester_add", &w.adm), 200)
+	w.must(204, "DELETE", fmt.Sprintf("%s/testers/%d", automation, w.devA.user.ID), &w.adm, "")
+	w.must(404, "DELETE", fmt.Sprintf("%s/testers/%d", automation, w.devA.user.ID), &w.adm, "")
+	w.status(w.get("/api/v1/admin/audit?action=automation.tester_remove", &w.adm), 200)
+	w.must(200, "PUT", automation+"/mode", &w.adm, `{"mode":"off"}`)
+	w.deploymentRequests()
 	// Pre-approvals (PRE-5, PRE-6): add, update, a used entry, the list with
 	// both sources, the refusals and a delete.
 	w.must(200, "POST", "/api/v1/admin/preapprovals", &w.adm, `{"emails":["new@example.test"," Both@Example.test "],"roles":["developer"]}`)
@@ -956,6 +1002,82 @@ var errorNotProvokable = map[string]string{
 	"getBrandingFaviconScalable": "documents only 500 internal and serves from memory",
 	"getBrandingAppleTouchIcon":  "documents only 500 internal and serves from memory",
 	"getBrandingLoginImage":      "documents only 500 internal and serves from memory",
+}
+
+// deploymentRequests drives the four routes of a holder's requests (DEP-5 to
+// DEP-18) on a backend of its own: every kind of answer, and each refusal.
+func (w *world) deploymentRequests() {
+	w.t.Helper()
+	e := newDepEnv(w.t)
+	bob := e.dev("bob")
+	call := func(status int, valid bool, method, path string, s *sess, body string) {
+		w.t.Helper()
+		w.status(w.c.call(e.backend, valid, method, path, s, true, body), status)
+	}
+	last := func() string { return requestPath(e.lastRequestID()) }
+	call(200, true, "GET", "/api/v1/deployment-form", &e.alice, "")
+	call(409, true, "GET", "/api/v1/deployment-form", &e.adminS, "")
+	full := e.deploy(e.in(time.Hour), mods{"answers": mods{"channel": mods{"choice": "next"}, "replicas": mods{"choice": "3"},
+		"build": mods{"preset": "latest_passed"}, "access_code": mods{"secret": "x9"}, "keep_logs": mods{"checked": true}}})
+	call(201, true, "POST", e.submitPath(), &e.alice, full)
+	first := e.stored(1)
+	call(200, true, "GET", last(), &e.alice, "")
+	call(200, true, "GET", last(), &e.adminS, "")
+	call(404, true, "GET", last(), &bob, "")
+	call(400, false, "GET", "/api/v1/deployment-requests/x", &e.alice, "")
+	call(409, true, "POST", e.submitPath(), &e.alice, full) // request_open
+	call(201, true, "POST", e.submitPath(), &e.alice, e.change(first.ID, 2*time.Hour))
+	call(200, true, "POST", last()+"/cancel", &e.alice, "")
+	call(200, true, "GET", last(), &e.alice, "")
+	call(409, true, "POST", last()+"/cancel", &e.alice, `{}`)                        // request_ended
+	call(409, true, "POST", e.submitPath(), &e.alice, e.change(first.ID, time.Hour)) // request_ended
+	call(403, true, "POST", e.submitPath(), &bob, e.deploy(mods{"hold_id": nil}))
+	call(404, true, "POST", "/api/v1/setups/999/deployment-requests", &e.alice, e.deploy())
+	call(409, true, "POST", e.submitPath(), &e.alice, e.undeploy(mods{"release_when_deleted": true})) // conflict
+	call(409, true, "POST", e.submitPath(), &e.alice, e.deploy(mods{"form_revision": 7}))             // form_changed
+	call(400, true, "POST", e.submitPath(), &e.alice, e.deploy(e.in(-time.Hour)))
+	call(400, true, "POST", e.submitPath(), &e.alice, e.deploy(mods{"answers": mods{}}))
+	e.receiver.SetAnswer(hourglass.DeploymentAnswer{Message: "No.", Fields: map[string]string{"build": "Not this one."}})
+	call(409, true, "POST", e.submitPath(), &e.alice, e.deploy())
+	e.receiver.SetDown()
+	call(409, true, "POST", e.submitPath(), &e.alice, e.deploy())
+	boss := e.user("boss", store.StatusActive, store.RoleAdmin)
+	h := e.hold(e.setup("lab-04", true, nil), boss.user.ID)
+	call(409, true, "POST", fmt.Sprintf("/api/v1/setups/%d/deployment-requests", h.SetupID), &boss, e.deploy(mods{"hold_id": h.ID})) // with details.reason
+	e.receiver.SetAnswer(hourglass.DeploymentAnswer{Accepted: true})
+	call(201, true, "POST", e.submitPath(), &e.alice, e.deploy())
+	call(409, true, "POST", last()+"/cancel", &e.alice, "") // conflict
+	w.deploymentService(e)
+	call(200, true, "GET", last(), &e.alice, "")
+	call(400, true, "POST", last()+"/cancel", &e.adminS, "") // no reason
+	call(200, true, "POST", last()+"/cancel", &e.adminS, `{"reason":"The lab moves today."}`)
+	call(200, true, "GET", last(), &e.alice, "")
+	w.status(w.c.call(e.backend, true, "GET", "/api/v1/admin/audit?action=deployment_request.admin_cancel", &e.adminS, false, ""), 200)
+}
+
+// deploymentService drives the two integration routes on alice's due request,
+// which is in progress afterwards with a message and a resolved value.
+func (w *world) deploymentService(e *depEnv) {
+	w.t.Helper()
+	token := e.mintServiceAccount("deployer", deployments.ScopeRequestsRead, deployments.ScopeRequestsWrite).token
+	call := func(status int, method, path, body string) {
+		w.t.Helper()
+		w.status(w.c.callBearer(e.backend, method, path, token, body), status)
+	}
+	status := statusPath(e.lastRequestID())
+	call(200, "GET", openRequestsPath, "")
+	call(400, "POST", status, `{"phase":"due"}`)
+	call(404, "POST", statusPath(999), `{"phase":"failed"}`)
+	call(200, "POST", status, `{"phase":"in_progress","message":"Installing.","resolved":{"build":"4711"}}`)
+	call(409, "POST", status, `{"phase":"in_progress","observed_at":"2026-11-19T08:00:00Z"}`) // stale_report
+	call(200, "GET", openRequestsPath, "")
+	e.mode(settings.AutomationOff)
+	call(200, "GET", openRequestsPath, "")
+	e.mode(settings.AutomationOn)
+	bare := newBackend(w.t, backendOpts{})
+	bareToken := bare.mintServiceAccount("deployer", allScopes()...).token
+	w.status(w.c.callBearer(bare, "GET", openRequestsPath, bareToken, ""), 409)
+	w.status(w.c.callBearer(bare, "POST", statusPath(1), bareToken, `{"phase":"failed"}`), 409)
 }
 
 func (w *world) opByID(id string) *openapi3.Operation {

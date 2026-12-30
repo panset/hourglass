@@ -548,6 +548,9 @@ var svcDesignRoutes = map[string]struct {
 	"serviceReleaseHold":   {"POST", "/api/v1/integration/holds/{id}/release", "service", auth.ScopeHoldsRelease},
 	// docs/design/reported-weights.md, B1 and D3.
 	"reportWeights": {"PUT", "/api/v1/integration/weights", "service", auth.ScopeWeightsWrite},
+	// docs/design/deployment-requests.md, C3 and G.
+	"listOpenDeploymentRequests": {"GET", "/api/v1/integration/deployment-requests", "service", auth.ScopeDeploymentRequestsRead},
+	"reportDeploymentStatus":     {"POST", "/api/v1/integration/deployment-requests/{id}/status", "service", auth.ScopeDeploymentRequestsWrite},
 }
 
 // SVC-8: the expected answer for every one of these routes and every principal

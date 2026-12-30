@@ -44,11 +44,17 @@ const (
 	// ScopeWeightsWrite allows the weights report only
 	// (docs/design/reported-weights.md, D3).
 	ScopeWeightsWrite = "weights:write"
+	// The two scopes of automated deployment, one route each
+	// (docs/design/deployment-requests.md, C3): reading the open requests, and
+	// reporting the status of one.
+	ScopeDeploymentRequestsRead  = "deployment_requests:read"
+	ScopeDeploymentRequestsWrite = "deployment_requests:write"
 )
 
 // Scopes returns every valid scope, in the design's order.
 func Scopes() []string {
-	return []string{ScopeStateRead, ScopePressureWrite, ScopeDeploymentsWrite, ScopeHoldsRelease, ScopeWeightsWrite}
+	return []string{ScopeStateRead, ScopePressureWrite, ScopeDeploymentsWrite, ScopeHoldsRelease, ScopeWeightsWrite,
+		ScopeDeploymentRequestsRead, ScopeDeploymentRequestsWrite}
 }
 
 // ValidScope reports whether s is one of Scopes().

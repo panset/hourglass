@@ -74,25 +74,39 @@ func (e Event) MarshalJSON() ([]byte, error) {
 	if j.Data == nil {
 		j.Data = map[string]any{}
 	}
-	if u := e.User; u != nil {
-		j.User = &userJSON{ID: u.ID, Username: u.Username, Email: u.Email, Name: u.Name, Roles: u.Roles}
-	}
-	if s := e.Setup; s != nil {
-		j.Setup = &setupJSON{Name: s.Name, Labels: s.Labels, Details: s.Details}
-		if len(s.Details) == 0 {
-			j.Setup.Details = nil // encodes as null
-		}
-	}
-	if h := e.Hold; h != nil {
-		j.Hold = &holdJSON{
-			ID: h.ID, Setup: h.SetupName, UserID: h.UserID, AcquiredAt: h.AcquiredAt.UTC(),
-			MeteringStartedAt:  utcPtr(h.MeteringStartedAt),
-			DeployedAt:         utcPtr(h.DeployedAt),
-			ReleaseRequestedAt: utcPtr(h.ReleaseRequestedAt),
-			ReleasedAt:         utcPtr(h.ReleasedAt),
-		}
-	}
+	j.User, j.Setup, j.Hold = userToJSON(e.User), setupToJSON(e.Setup), holdToJSON(e.Hold)
 	return json.Marshal(j)
+}
+
+func userToJSON(u *User) *userJSON {
+	if u == nil {
+		return nil
+	}
+	return &userJSON{ID: u.ID, Username: u.Username, Email: u.Email, Name: u.Name, Roles: u.Roles}
+}
+
+func setupToJSON(s *Setup) *setupJSON {
+	if s == nil {
+		return nil
+	}
+	j := &setupJSON{Name: s.Name, Labels: s.Labels, Details: s.Details}
+	if len(s.Details) == 0 {
+		j.Details = nil // encodes as null
+	}
+	return j
+}
+
+func holdToJSON(h *Hold) *holdJSON {
+	if h == nil {
+		return nil
+	}
+	return &holdJSON{
+		ID: h.ID, Setup: h.SetupName, UserID: h.UserID, AcquiredAt: h.AcquiredAt.UTC(),
+		MeteringStartedAt:  utcPtr(h.MeteringStartedAt),
+		DeployedAt:         utcPtr(h.DeployedAt),
+		ReleaseRequestedAt: utcPtr(h.ReleaseRequestedAt),
+		ReleasedAt:         utcPtr(h.ReleasedAt),
+	}
 }
 
 // UnmarshalJSON decodes the documented form. Absent or null user, setup and

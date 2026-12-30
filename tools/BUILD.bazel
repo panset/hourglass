@@ -5,5 +5,9 @@ go_test(
     name = "tools_test",
     srcs = ["ci_test.go"],
     # CMP-2: the test reads ci.sh, found by walking up from the runfiles directory.
-    data = ["//:ci.sh"],
+    # The genericity test runs the script on a tree of its own.
+    data = [
+        "check_core_generic.sh",
+        "//:ci.sh",
+    ],
 )

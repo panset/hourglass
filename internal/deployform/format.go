@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 
 // Package deployform is the deployment form and what a request keeps of it
-// (docs/design/deployment-requests.md, sections B and E). It is pure: no
-// database, no HTTP, and no import of the packages that use it.
+// (docs/design/deployment-requests.md, sections B and E), and a request as
+// readers and events give it (C2, C3). It is pure: it reads no database (it
+// takes stored rows as arguments), does no HTTP, and imports none of the
+// packages that use it.
 package deployform
 
 import (

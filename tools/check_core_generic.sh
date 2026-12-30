@@ -11,6 +11,10 @@
 #          scenario's pool suffix `_RP` and the removed `resource_name_template` setting
 #          (case-insensitive). Only the migration that deletes the stored setting and its
 #          upgrade test may name it.
+#   rule5: core files of any type must not carry the fields of the owner's sample deployment form
+#          (docs/design/deployment-requests-requirements.md), as keys, labels or Go names
+#          (case-insensitive): they are admin data. Core uses channel, build, replicas,
+#          access_code and keep_logs instead.
 # Output: path:line: rule: text. Exit 1 on any violation, 0 otherwise.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -21,6 +25,7 @@ GOVMOMI='vmware/govmomi'
 TEXT_RE='vcenter|vsphere|govmomi|vcsim|resource pool|resourcepool|extralarge|size=|keycloak'
 NAMING_RE='_RP|resource_name_template'
 NAMING_EXEMPT='internal/store/migrations/0004_drop_resource_name_override.sql internal/store/migrate0004_test.go internal/store/upgradenote.go'
+SAMPLE_FORM_RE='(installer|product)[ _-]?(build|password)|form[ _-]?factor|node[ _-]?count|storage[ _-]?profile'
 
 violations=0
 report() {
@@ -111,6 +116,15 @@ while IFS= read -r f; do
   [ -n "$hits" ] || continue
   while IFS= read -r hit; do
     report "$f" "${hit%%:*}" "rule4" "${hit#*:}"
+  done <<< "$hits"
+done <<< "$core_files"
+
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  hits=$(grep -n -i -I -E "$SAMPLE_FORM_RE" "$f" || true)
+  [ -n "$hits" ] || continue
+  while IFS= read -r hit; do
+    report "$f" "${hit%%:*}" "rule5" "${hit#*:}"
   done <<< "$hits"
 done <<< "$core_files"
 

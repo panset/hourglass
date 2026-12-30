@@ -3,14 +3,32 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "deployform",
-    srcs = ["format.go"],
+    srcs = [
+        "answers.go",
+        "format.go",
+        "request.go",
+        "validate.go",
+    ],
     importpath = "github.com/panset/hourglass/internal/deployform",
     visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/store",
+        "//pkg/hourglass",
+    ],
 )
 
 go_test(
     name = "deployform_test",
-    srcs = ["format_test.go"],
+    srcs = [
+        "answers_test.go",
+        "format_test.go",
+        "request_test.go",
+        "validate_test.go",
+    ],
     data = glob(["testdata/**"]),
     embed = [":deployform"],
+    deps = [
+        "//internal/store",
+        "//pkg/hourglass",
+    ],
 )

@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "deployments",
+    srcs = [
+        "availability.go",
+        "deployments.go",
+        "redact.go",
+        "requests.go",
+        "schedule.go",
+        "status.go",
+        "testrequest.go",
+    ],
+    importpath = "github.com/panset/hourglass/internal/deployments",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/auth",
+        "//internal/deployform",
+        "//internal/holds",
+        "//internal/reported",
+        "//internal/settings",
+        "//internal/store",
+        "//pkg/hourglass",
+    ],
+)
+
+go_test(
+    name = "deployments_test",
+    srcs = [
+        "availability_test.go",
+        "deployments_test.go",
+        "schedule_test.go",
+    ],
+    embed = [":deployments"],
+    deps = [
+        "//internal/deployform",
+        "//internal/settings",
+        "//internal/store",
+        "//pkg/hourglass",
+        "//pkg/hourglasstest",
+    ],
+)

@@ -11,9 +11,15 @@ go_library(
 
 go_test(
     name = "webhook_test",
-    srcs = ["webhook_test.go"],
+    srcs = [
+        "deployment_test.go",
+        "webhook_test.go",
+    ],
     embed = [":webhook"],
     deps = [
+        "//internal/deployform",
+        "//internal/deployments",
+        "//internal/store",
         "//pkg/hourglass",
         "//pkg/hourglasstest",
     ],

@@ -24,6 +24,7 @@ import (
 	"github.com/panset/hourglass/internal/auth"
 	"github.com/panset/hourglass/internal/branding"
 	"github.com/panset/hourglass/internal/collector"
+	"github.com/panset/hourglass/internal/deployments"
 	"github.com/panset/hourglass/internal/events"
 	"github.com/panset/hourglass/internal/holds"
 	"github.com/panset/hourglass/internal/ledger"
@@ -67,6 +68,8 @@ type backend struct {
 	pressure *hourglasstest.FakePressureSource
 	policy   *hourglasstest.FakePolicy
 	hook     *hourglasstest.FakeHook
+	receiver *hourglasstest.FakeReceiver // answers deployment requests; gets no events
+	deploy   *deployments.Service
 	h        http.Handler
 	deps     Deps
 	pre      *Preapprover
@@ -100,6 +103,10 @@ type backendOpts struct {
 	dbPath string
 	// branding is the branding set to serve; nil means the built-in one.
 	branding *branding.Set
+	// noReceiver leaves out the deployment receiver.
+	noReceiver bool
+	// callTimeout is how long the receiver has to answer; zero means 30 seconds.
+	callTimeout time.Duration
 }
 
 func newBackend(t *testing.T, o backendOpts) *backend {
@@ -173,7 +180,14 @@ func newBackend(t *testing.T, o backendOpts) *backend {
 		Events: b.ev, Ledger: b.led, Clock: b.clk, Logger: log})
 	hs := holds.NewService(holds.Deps{Store: st, Events: b.ev, ProviderConfigured: true, Clock: b.clk, Logger: log,
 		Poll: func() holds.PollView { return b.col.LastPoll().ForHolds() }})
-	b.deps = Deps{Store: st, Auth: svc, Holds: hs, Ledger: b.led, Events: b.ev, Collector: b.col, Clock: b.clk,
+	dd := deployments.Deps{Store: st, Clock: b.clk, Logger: log, Timeout: o.callTimeout}
+	b.receiver = hourglasstest.NewFakeReceiver()
+	if !o.noReceiver {
+		dd.Receiver = b.receiver
+	}
+	b.deploy = deployments.New(dd)
+	t.Cleanup(b.deploy.Close)
+	b.deps = Deps{Deployments: b.deploy, Store: st, Auth: svc, Holds: hs, Ledger: b.led, Events: b.ev, Collector: b.col, Clock: b.clk,
 		Location: loc, Logger: log, Runtime: o.runtime, Fallback: o.fallback, Preapprovals: b.pre, Branding: o.branding}
 	b.h = New(b.deps)
 	return b

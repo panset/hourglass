@@ -93,9 +93,16 @@ func writeDecodeError(w http.ResponseWriter, err error) {
 // pathID parses the {id} path value as a positive integer. On failure it
 // writes 400 validation (field "id") and returns false.
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
+	id, ok := parseID(r.PathValue("id"))
+	if !ok {
 		apierr.WriteField(w, http.StatusBadRequest, apierr.Validation, "id must be a positive integer", "id")
+	}
+	return id, ok
+}
+
+func parseID(s string) (int64, bool) {
+	id, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || id <= 0 {
 		return 0, false
 	}
 	return id, true

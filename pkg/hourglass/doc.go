@@ -15,6 +15,9 @@
 //     error returned for the vetoable event (hold.acquiring) aborts the
 //     action; other errors are logged.
 //
+// A Hook may also implement DeploymentReceiver, to accept or refuse the
+// deployment requests developers make. At most one configured hook may.
+//
 // Extensions are registered by name, the way database/sql drivers are: a
 // package calls RegisterProvider, RegisterPressureSource,
 // RegisterMeteringPolicy or RegisterHook from its init function, and a main

@@ -4,10 +4,12 @@ package hourglasstest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -406,6 +408,120 @@ func hookChecks(newHook func() hourglass.Hook) []check {
 			if !handle(h, "test.unknown-event") {
 				r.Errorf("Handle did not return for an unknown event type")
 			}
+		}},
+	}
+}
+
+// --- DeploymentReceiver ---
+
+// TestDeploymentReceiver checks the DeploymentReceiver contract. newReceiver
+// must return a receiver that is safe to call; point it at a test double, which
+// may accept, refuse or fail.
+func TestDeploymentReceiver(t *testing.T, newReceiver func() hourglass.DeploymentReceiver) {
+	t.Helper()
+	run(t, receiverChecks(newReceiver))
+}
+
+func receiverChecks(newReceiver func() hourglass.DeploymentReceiver) []check {
+	const secret = `conformance&<"secret`
+	const deadline = 500 * time.Millisecond
+	ptr := func(s string) *string { return &s }
+	yes, at := true, DefaultTime
+	user := &hourglass.User{ID: 2, Username: "alice", Roles: []string{"developer"}}
+	full := func() hourglass.DeploymentCall {
+		runAt, replaces := at.Add(time.Hour), int64(40)
+		return hourglass.DeploymentCall{Time: at, User: user,
+			Request: hourglass.DeploymentRequest{ID: 41, Replaces: &replaces, Action: hourglass.DeploymentDeploy, RunAt: &runAt,
+				Answers: map[string]hourglass.FieldAnswer{"channel": {Choice: ptr("next")}, "build": {Preset: ptr("latest_passed")},
+					"access_code": {Secret: ptr(secret)}, "keep_logs": {Checked: &yes}}},
+			Setup: &hourglass.Setup{Name: "lab-03", Labels: map[string]string{"tier": "gold"}},
+			Hold:  &hourglass.Hold{ID: 7, SetupName: "lab-03", UserID: 2, AcquiredAt: at}}
+	}
+	calls := func() map[string]hourglass.DeploymentCall {
+		test := full()
+		test.Test, test.Setup, test.Hold = true, nil, nil
+		test.Request.ID, test.Request.Replaces, test.Request.RunAt = 0, nil, nil
+		undeploy := full()
+		undeploy.Request.Action, undeploy.Request.Answers = hourglass.DeploymentUndeploy, nil
+		return map[string]hourglass.DeploymentCall{"a deploy": full(), "an undeploy with no answers": undeploy, "a test": test}
+	}
+	receive := func(rc hourglass.DeploymentReceiver, c hourglass.DeploymentCall) (ok bool, err error) {
+		ctx, cancel := context.WithTimeout(context.Background(), deadline)
+		defer cancel()
+		var got error
+		if !within(deadline+grace, func() { _, got = rc.ReceiveDeploymentRequest(ctx, c) }) {
+			return false, nil
+		}
+		return true, got
+	}
+	return []check{
+		{"Receive_answers_every_kind_of_call_within_the_context_deadline", func(r reporter) {
+			r.Helper()
+			rc := newReceiver()
+			for name, c := range calls() {
+				// A returned error is legal; a panic is not (guarded turns it into a failure).
+				if ok, _ := receive(rc, c); !ok {
+					r.Errorf("%s: no return within the context deadline", name)
+					return
+				}
+			}
+		}},
+		{"An_error_gives_a_known_reason_and_a_status_only_with_status", func(r reporter) {
+			r.Helper()
+			rc := newReceiver()
+			for name, c := range calls() {
+				_, err := receive(rc, c)
+				var re *hourglass.ReceiverError
+				if !errors.As(err, &re) {
+					continue // any other error is legal and carries no reason
+				}
+				switch re.Reason {
+				case hourglass.ReceiverStatus:
+					if re.HTTPStatus < 100 || re.HTTPStatus > 999 {
+						r.Errorf("%s: reason status with HTTPStatus %d", name, re.HTTPStatus)
+					}
+				case hourglass.ReceiverUnreachable, hourglass.ReceiverTimeout, hourglass.ReceiverCertificate, hourglass.ReceiverInvalidReply:
+					if re.HTTPStatus != 0 {
+						r.Errorf("%s: reason %s with HTTPStatus %d", name, re.Reason, re.HTTPStatus)
+					}
+				default:
+					r.Errorf("%s: unknown reason %q", name, re.Reason)
+				}
+			}
+		}},
+		{"An_error_never_holds_a_secret_of_the_call", func(r reporter) {
+			r.Helper()
+			if _, err := receive(newReceiver(), full()); err != nil && strings.Contains(err.Error(), secret) {
+				r.Errorf("the error repeats a secret answer")
+			}
+		}},
+		{"Receive_does_not_mutate_the_call", func(r reporter) {
+			r.Helper()
+			c := full()
+			if ok, _ := receive(newReceiver(), c); ok && !reflect.DeepEqual(c, full()) {
+				r.Errorf("the call was changed")
+			}
+		}},
+		{"Receive_is_safe_for_concurrent_use", func(r reporter) {
+			r.Helper()
+			rc := newReceiver()
+			var wg sync.WaitGroup
+			var mu sync.Mutex
+			for range 8 {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					defer func() {
+						if p := recover(); p != nil {
+							mu.Lock()
+							r.Errorf("panicked: %v", p)
+							mu.Unlock()
+						}
+					}()
+					_, _ = receive(rc, full())
+				}()
+			}
+			wg.Wait()
 		}},
 	}
 }

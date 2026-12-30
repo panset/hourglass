@@ -21,7 +21,7 @@ func concretePath(p string) string {
 }
 
 // seed creates setup 1, hold 1 (held by a developer), service account 1, its
-// token 1 and pre-approval 1, so that every id of concretePath names something that exists.
+// token 1, pre-approval 1 and tester 1, so that every id of concretePath names something that exists.
 func (e *env) seed() {
 	e.t.Helper()
 	ctx := context.Background()
@@ -41,6 +41,14 @@ func (e *env) seed() {
 	if _, err := e.st.UpsertPreapproval(ctx, "seed@example.test", []string{store.RoleDeveloper}, e.admin.ID, e.clk.Now()); err != nil {
 		e.t.Fatalf("seed pre-approval: %v", err)
 	}
+	if err := e.st.AddDeploymentTester(ctx, 1, nil, e.clk.Now()); err != nil {
+		e.t.Fatalf("seed tester: %v", err)
+	}
+	due := e.clk.Now()
+	if err := e.st.InsertDeploymentRequest(ctx, store.DeploymentRequest{ID: 1, HoldID: 1, SetupID: 1, UserID: holder.user.ID, Action: store.DeploymentUndeploy,
+		Phase: store.DeploymentDue, FormatVersion: 1, FormJSON: `{"fields":[]}`, AnswersJSON: `{}`, CreatedMode: "on", CreatedAt: e.clk.Now(), DueAt: &due}); err != nil {
+		e.t.Fatalf("seed deployment request: %v", err)
+	}
 }
 
 func TestAPI_RouteTableIsConsistent(t *testing.T) {
@@ -53,8 +61,8 @@ func TestAPI_RouteTableIsConsistent(t *testing.T) {
 		}
 		seen[k], ops[r.OperationID] = true, true
 	}
-	if len(Routes()) != 61 {
-		t.Errorf("routes = %d, want the 61 operations of api/openapi.yaml", len(Routes()))
+	if len(Routes()) != 74 {
+		t.Errorf("routes = %d, want the 74 operations of api/openapi.yaml", len(Routes()))
 	}
 	// Every non-auth operation has a handler, and the handler map has nothing extra.
 	hs := (&API{}).handlers()

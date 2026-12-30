@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/panset/hourglass/internal/reported"
+	"github.com/panset/hourglass/internal/settings"
 	"github.com/panset/hourglass/internal/store"
 )
 
@@ -42,16 +43,17 @@ var (
 )
 
 type scaleEnv struct {
-	b      *backend
-	devs   []sess
-	hold   sess  // a developer who holds setups
-	holdID int64 // one active hold owned by that developer
-	admin  sess
-	free   sess   // a developer with no hold
-	mgr    sess   // a manager + developer whose team is every developer (manager roles, MGR-9)
-	svc    string // a service token with every scope
-	polls  int
-	seeded time.Duration
+	b         *backend
+	devs      []sess
+	hold      sess  // a developer who holds setups
+	holdID    int64 // one active hold owned by that developer
+	requestID int64 // a deployment request of that hold
+	admin     sess
+	free      sess   // a developer with no hold
+	mgr       sess   // a manager + developer whose team is every developer (manager roles, MGR-9)
+	svc       string // a service token with every scope
+	polls     int
+	seeded    time.Duration
 }
 
 // seedScale fills the database as 5-minute polling would have: per poll one
@@ -143,6 +145,23 @@ func seedScale(t *testing.T, sh scaleShape) *scaleEnv {
 			break
 		}
 	}
+	// Automated deployment on, with a form and a request of the caller.
+	if err := b.st.PutSetting(ctx, settings.KeyAutomatedDeployment, `"on"`, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	b.saveForm(neutralFields)
+	h, err := b.st.GetHold(ctx, e.holdID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.requestID, err = b.st.NextDeploymentRequestID(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.st.InsertDeploymentRequest(ctx, store.DeploymentRequest{ID: e.requestID, HoldID: h.ID, SetupID: h.SetupID, UserID: h.UserID,
+		Action: store.DeploymentUndeploy, Phase: store.DeploymentDue, DueAt: &now, FormatVersion: 1, FormJSON: `{"fields":[]}`,
+		AnswersJSON: `{}`, CreatedMode: "on", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
 	// Manager roles: a manager over every developer, half of them through a
 	// sub-manager, with team tokens, an assignment and a take-back, so the
 	// team routes read real rows and their statement count can be compared
@@ -213,6 +232,8 @@ func (e *scaleEnv) scaleRoutes() []scaleRoute {
 		switch path {
 		case "/api/v1/holds/{id}/transfer-recipients":
 			path = strings.ReplaceAll(path, "{id}", fmt.Sprint(e.holdID)) + "?q=user"
+		case "/api/v1/deployment-requests/{id}":
+			path = strings.ReplaceAll(path, "{id}", fmt.Sprint(e.requestID))
 		case "/api/v1/me/ledger", "/api/v1/me/usage":
 			path += "?period=2026-11"
 		}

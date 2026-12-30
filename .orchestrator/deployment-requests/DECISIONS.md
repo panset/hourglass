@@ -355,3 +355,105 @@ exception: left as they are, since an edit after the pass would be unchecked; no
 documentation tasks. The user who lost the feature with a request still open gets the read: judged
 settled by answers 2, 13 and 15 with DEP-1; offered to the owner as an optional question. Installing
 waits for 06c to end, so that no document changes under its test runs.
+
+## 2026-12-29 Task 06c (re-check of 06b and 04b, fable): pass; documents installed; two commits
+
+06c: pass for both. 900 top-level Go tests (2169 with subtests) run uncached, none failed or skipped;
+the test looped 4300 times with no failure (the pre-fix test failed 9 of 3000 in a scratch copy); five
+breaks went red and were restored. Findings, none blocking: (1) no test pins "latest by `created_at`,
+then `id`" in the confirm query (the code is right): given to task 13, which first calls it; (2)
+`go test ./internal/app/ -count=N` in one process fails two `TestEXT*` tests from the second iteration,
+on `v1.9.0` too, so it predates this job; (3) the other read-only test helpers have no busy timeout.
+Not verified: UI targets uncached; whether any long-lived database ran the first `0012`.
+The orchestrator then installed the checked copies over the two documents in `docs/design/`, appended
+D138 to D144 to `docs/decisions.md`, ran `./ci.sh` (exit 0, 42 of 42), and committed: `4adf406` (the UX
+pass, the answers, the documents, the decisions) and `d2b0f95` (`confirmed_at`, the test fix). The
+`.new` copies in `tasks/03c-owner-answers/` are left untracked; they equal the installed documents.
+Task 07 started.
+
+## 2026-12-29 Task 07 (the form, server side): done, to be verified by 12
+
+Two routes (the count went 61 to 63); `./ci.sh` passes; the agent reports 908 top-level Go tests (2253
+with subtests) and 520 UI tests. `internal/store` unchanged. The only existing assertion changed is the
+route count, plus rows added to the permissions and contract tests. Eleven small decisions where the
+design is silent are in its RESULT.md, for verifier 12 to check; the one later tasks need: an unanswered
+checkbox counts as not ticked in conditions, and no answer is sent for it. A limit it states: removing
+only the "condition on itself" check turns nothing red, because the loop check refuses the same form.
+Task 08 started.
+
+## 2026-12-29 Task 08 (the receiver and the test request): done, to be verified by 12
+
+One route (count 64); `./ci.sh` passes, 43 targets; the agent reports 936 top-level Go tests (2402 with
+subtests) and 520 UI tests, uncached. The only existing assertion changed is the route count.
+- The design disagrees with itself: section F lists a test request among the audited admin entries;
+  section G and DEP-28 say nothing but the call is stored. The agent followed G and DEP-28 (the
+  requirements win), so a test request is not audited. For verifier 12 to judge; told to the owner.
+- Known limit, for verifier 12: the redaction finds a secret as sent and in its JSON-, HTML- and
+  URL-escaped forms; it does not find one the service splits across messages, shortens or encodes
+  another way (base64).
+- Eleven smaller decisions in its RESULT.md. Task 09 started.
+
+## 2026-12-29 Task 09 (the setting, testers, availability, the admin status): done, to be verified by 12
+
+Four routes (count 68); `./ci.sh` passes; the agent reports 946 top-level Go tests (2468 with subtests)
+and 520 UI tests. Only the route count moved among existing assertions; the router test's `seed` helper
+gained a tester so that the DELETE route finds id 1 (for verifier 12 to check that nothing was weakened).
+`Available` has no caller until 10 and 14. `deployments.New` logs the "receiver removed" start warning,
+because `internal/app` was outside the task's scope. No admin can grant the two deployment-request
+scopes until task 11 adds them. Nine small decisions where the design is silent, among them a refusal
+`UX.md` lacks (an email that two active people share): for task 16 and the owner's UX notes. Task 10 started.
+
+## 2026-12-30 Task 10 came back partial on one existing guard test; allowed, REVIEW
+
+Task 10 built everything on its card and amendment, and `./ci.sh` failed on one existing test it may not
+edit: `TestMGR10_DeveloperCannotReadAnotherDevelopersUsage` (`internal/api/manager_roles_test.go`)
+refuses any developer route with `{id}` outside `/setups/` and `/holds/`, as a tripwire for ids that
+could name another user. The design's two routes `/deployment-requests/{id}` trip it. Not "partial
+because it was too hard", so not that stop. Decided by the orchestrator: the task may add the one
+prefix `/deployment-requests/` to that loop's condition and nothing else in the file; it must show that
+its own tests refuse another developer, a non-holder manager and a manager-only user on both routes.
+Why: the id names a request, as the two prefixes already let through name resources; the design fixes
+the paths; the guard keeps every other route. The design's Compatibility list misses this test too. To
+be recorded in `docs/decisions.md` as a REVIEW decision, told to the owner, and checked by verifiers 12
+and 15. The same agent was resumed.
+Also from task 10, for verifier 12: `perf_scale_test.go` gained seed data and one path, no assertion
+changed (outside the card); task 10 fixed task 08's test-request route, which repeated an unknown body
+member's name in its refusal and could have echoed a secret; the secret test uses its own HTTP
+receiver, so the real webhook was not run together with these routes.
+
+## 2026-12-30 Task 10 (requests: submit, read, change, cancel): done, to be verified by 12
+
+Four routes (count 72); `./ci.sh` passes, 43 targets; the agent reports 972 top-level Go tests (2516
+with subtests) and 520 UI tests. The one allowed line in `TestMGR10_...` was changed and nothing else
+in that file. New `TestDEP6_OtherPeopleLearnNothingOfARequest`: another developer and the holder's own
+manager get 404, a manager-only user 409 `not_configured`, each identical to the answer for a request
+that does not exist. The unknown-member refusal of the test request is now covered in
+`TestDEP5_SecretValueAppearsNowhere`. Seven small decisions in its RESULT.md. Task 11 started.
+
+## 2026-12-30 Task 11 came back partial on two existing tests; both allowed, REVIEW; one flaky test to fix
+
+Task 11 built its card; `./ci.sh` failed on two existing tests outside its list. Not "too hard". Decided
+by the orchestrator, as for the two earlier cases, and for the same reason (a fixed list the design's
+Compatibility section missed):
+1. `TestWGT11_ScopeAddedLastAndNotGrantedToExistingAccounts` (`internal/api/weights_report_test.go`)
+   pins the list of five scopes: the two new scopes are appended to its `want` list; nothing else.
+2. `TestUI2_ContractResponsesMatchSchemas` (`internal/api/contract_test.go`) sends a refused token to
+   every integration route from one address; with seven routes the sixth is answered 429 by the
+   failed-attempt limit. One line in the helper `callBearer` gives each path its own client address; no
+   assertion changes; allowed only if an untouched test still asserts the limit itself.
+Both to be recorded in `docs/decisions.md` as REVIEW with the MGR10 line, told to the owner, checked by 12.
+Also: task 11 found task 08's `TestDEP28_ShutdownCancelsACallInFlight` failing 5 of 60 runs. The same
+agent is to find the cause (test or product) and fix it, with `hooks/webhook` added to its scope for
+that only, and prove it with 1000 runs and a deliberate break. Note for task 13: a request whose hold
+was released stays open in the database until requests end with their holds (the read leaves it out).
+
+## 2026-12-30 Task 11 (schedule and status): done, to be verified by 12
+
+Two integration routes (count 74) and two scopes; `./ci.sh` passes, 43 targets; the agent reports 985
+top-level Go tests (2533 with subtests) and 520 UI tests. The two allowed edits were made as allowed;
+the failed-attempt limit is still asserted by the untouched `TestSVC7_LimiterPerAddress`
+(`internal/auth/service_test.go`). The flaky `TestDEP28_ShutdownCancelsACallInFlight` was the test's
+fault: its client could open a second connection it never used, and `Shutdown` waits over five seconds
+for one; the client now opens one connection per request (`internal/app/receiver_test.go`), no
+assertion changed; 1000 runs and 300 under `-race` without failure; red with the cancel removed.
+Verification 12 started.

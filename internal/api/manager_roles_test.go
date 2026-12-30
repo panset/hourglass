@@ -220,7 +220,7 @@ func TestMGR10_DeveloperCannotReadAnotherDevelopersUsage(t *testing.T) {
 		t.Errorf("priya's /me: manager %v team_tokens %v", me["manager"], me["team_tokens"])
 	}
 	for _, r := range Routes() {
-		if r.Access == AccessRole && strings.Contains(r.Pattern, "{id}") && !strings.Contains(r.Pattern, "/setups/") && !strings.Contains(r.Pattern, "/holds/") {
+		if r.Access == AccessRole && strings.Contains(r.Pattern, "{id}") && !strings.Contains(r.Pattern, "/setups/") && !strings.Contains(r.Pattern, "/holds/") && !strings.Contains(r.Pattern, "/deployment-requests/") {
 			t.Errorf("route %s %s takes an id that may name another user", r.Method, r.Pattern)
 		}
 	}

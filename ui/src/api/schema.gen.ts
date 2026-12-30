@@ -561,6 +561,120 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/deployment-form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The form a developer fills in to ask for a deployment
+         * @description DEP-1, DEP-2. The saved form with its revision, which a submit sends
+         *     back. 409 `not_configured` when automated deployment is not available
+         *     to the caller.
+         *
+         */
+        get: operations["getDeploymentForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setups/{id}/deployment-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a deployment or an undeploy, or change a scheduled request
+         * @description DEP-5, DEP-6, DEP-9 to DEP-12, DEP-18. Only the setup's holder. The
+         *     request is checked here first, then the integration service is asked,
+         *     and it is stored only when the service accepts. The answer can take as
+         *     long as the server's limit on that call.
+         *
+         *     With `replaces`, the new request takes the place of that scheduled one;
+         *     when it is refused or not delivered the scheduled one stands.
+         *
+         *     Refusals: 409 `not_configured`, automated deployment is not available
+         *     to the caller; `hold_ended`, the hold in `hold_id` has ended;
+         *     `setup_not_held`; 403 `not_holder`; `conflict`, the setup is being
+         *     released, is already deployed (or, for an undeploy, is not), it is not
+         *     known yet whether it is, or the request to change has started;
+         *     `request_open`, the hold has another open request; `request_ended`, the
+         *     request to change has ended; `form_changed`, the form was saved since
+         *     `form_revision`; `deployment_refused`, the service refused, with its
+         *     message and `details.fields`; `automation_unavailable`, the service did
+         *     not answer. 400 `validation` names the member in `field`: `run_at` for
+         *     a time that has passed, `answers.<key>` for an answer, with every
+         *     message in `details.fields`.
+         *
+         */
+        post: operations["createDeploymentRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deployment-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one deployment request
+         * @description DEP-14. For its holder and for admins, who read the same. 404 for
+         *     anyone else's request. While automated deployment is not available to
+         *     the holder, only their open request can be read; anything else is 409
+         *     `not_configured`.
+         *
+         */
+        get: operations["getDeploymentRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deployment-requests/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a deployment request, or close one as admin
+         * @description DEP-12. The holder cancels a request that is scheduled, or due and
+         *     overdue, with an empty body or `{}`. An admin ends any open request
+         *     with a `reason`, which the holder reads and which is audited as
+         *     `deployment_request.admin_cancel`. An admin who is the holder and gives
+         *     no reason cancels as the holder. 409 `conflict` when it has started,
+         *     `request_ended` when it has ended. Who can read the request is as for
+         *     the read. The integration service is told.
+         *
+         */
+        post: operations["cancelDeploymentRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/team": {
         parameters: {
             query?: never;
@@ -1098,6 +1212,167 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/automation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The state of automated deployment and what is missing
+         * @description DEP-1, DEP-27 to DEP-29. Answers in every value of the setting. What is
+         *     missing reads as `form.saved` false, `receiver.configured` false, no
+         *     `service_accounts`, `provider_configured` false or a null `last_test`.
+         *     The setting stays as it is when the receiver is taken out of the config
+         *     file; nobody can use the feature until one is back.
+         *
+         */
+        get: operations["getAutomation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/automation/mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Turn automated deployment off, to testing or on
+         * @description DEP-1. 409 `conflict`, with a message that names what is missing, when
+         *     the mode would leave `off` with no form saved or no hook that receives
+         *     deployment requests. Requests already open run to their end whatever the
+         *     mode. Audited as `automation.mode`; setting the mode it already has
+         *     changes and audits nothing.
+         *
+         */
+        put: operations["setAutomationMode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/automation/testers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Name a tester
+         * @description DEP-27. While the mode is `testing`, only testers can use automated
+         *     deployment. Each refusal has `field` `email` and a message of its own:
+         *     400 `validation` for a blank email, one nobody has signed in with, one
+         *     that two active people share, a person who cannot acquire setups and
+         *     the built-in administrator; 409 `conflict` for a person who is a tester
+         *     already. Audited as `automation.tester_add`.
+         *
+         */
+        post: operations["addAutomationTester"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/automation/testers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a tester
+         * @description DEP-27. `id` is the user's. Requests the person already made run to
+         *     their end. 404 when the user is not a tester. Audited as
+         *     `automation.tester_remove`.
+         *
+         */
+        delete: operations["removeAutomationTester"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/automation/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The deployment form and its revision
+         * @description DEP-2. `revision` is 0 and `fields` is empty when no form is saved.
+         */
+        get: operations["getAutomationForm"];
+        /**
+         * Replace the deployment form
+         * @description DEP-2 to DEP-5. Replaces the whole form; the array order is the order
+         *     developers see. `revision` is the one the change was made from: 409
+         *     `form_changed`, and nothing saved, when the form was saved since. An
+         *     invalid definition is 400 `validation` with `field` such as
+         *     `fields[2].show_when.field` and a message that names the field by its
+         *     label. Audited as `automation.form_replace`. Returns the saved form with
+         *     its new revision.
+         *
+         */
+        put: operations["replaceAutomationForm"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/automation/test-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test request to the integration service
+         * @description DEP-28. Checks the answers against the saved form and sends them to the
+         *     integration service as a developer's submit would be sent, marked as a
+         *     test. Nothing is scheduled and no hold is needed; only the call itself
+         *     is logged. Works in every value of the setting. How the test ended is
+         *     data, so the answer is 200 also when the service refused it or could not
+         *     be reached; it can take 30 seconds.
+         *
+         *     Answers the form refuses are 400 `validation` with `field` such as
+         *     `answers.build` and a message per field key in `details.fields`; the
+         *     service is not called. 409 `not_configured` when no form is saved or no
+         *     hook receives deployment requests.
+         *
+         */
+        post: operations["sendTestRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/collector": {
         parameters: {
             query?: never;
@@ -1417,6 +1692,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integration/deployment-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read every open deployment request
+         * @description Scope `deployment_requests:read` (DEP-22). Every request that is
+         *     scheduled, due or in progress, and nothing else: one that is no longer
+         *     listed has ended. This is the authority; a service that misses an event
+         *     loses nothing. Secret answers are never here, only whether one was
+         *     given. While the setting is off the answer is 409 `not_configured`,
+         *     except that requests made earlier stay readable, with `mode` `off`,
+         *     until the last of them ends. It has no balance, ledger entry, other
+         *     setting or audit data.
+         *
+         */
+        get: operations["listOpenDeploymentRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integration/deployment-requests/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report the status of a deployment request
+         * @description Scope `deployment_requests:write` (DEP-14, DEP-15). A `due` request can
+         *     become `in_progress`, `succeeded` or `failed`; one that is `in_progress`
+         *     can be reported so again with a new message, or `succeeded` or `failed`.
+         *     Checks run in this order: scope, the setting (409 `not_configured` while
+         *     it is off and no request is open), the body, then the request. 404
+         *     `not_found`: no such request; within 2 minutes of accepting one it means
+         *     "not stored yet", so try again. 409 `request_ended`: it has ended or was
+         *     cancelled. 409 `conflict`: it is still scheduled. 409 `stale_report`:
+         *     `observed_at` is older than the last accepted report's (an equal one is
+         *     accepted). An `observed_at` more than 2 minutes in the future is 400
+         *     `validation`. The message replaces the one before. A report changes the
+         *     request only: never its hold, its price or whether it is deployed.
+         *
+         */
+        post: operations["reportDeploymentStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1426,7 +1761,7 @@ export interface components {
          *
          * @enum {string}
          */
-        ErrorCode: "unauthenticated" | "no_role" | "forbidden" | "csrf" | "password_change_required" | "not_found" | "validation" | "invalid_selector" | "insufficient_tokens" | "hold_limit" | "setup_held" | "setup_disabled" | "hook_veto" | "has_active_hold" | "last_admin" | "self_demote" | "local_admin_protected" | "conflict" | "stale_report" | "not_configured" | "team_tokens_insufficient" | "exceeds_max" | "nothing_to_take_back" | "setting_changed" | "kind_unavailable" | "has_team_members" | "hierarchy_cycle" | "hierarchy_too_deep" | "not_a_manager" | "no_own_tokens" | "rate_limited" | "internal";
+        ErrorCode: "unauthenticated" | "no_role" | "forbidden" | "csrf" | "password_change_required" | "not_found" | "validation" | "invalid_selector" | "insufficient_tokens" | "hold_limit" | "setup_held" | "setup_disabled" | "hook_veto" | "has_active_hold" | "last_admin" | "self_demote" | "local_admin_protected" | "conflict" | "stale_report" | "not_configured" | "team_tokens_insufficient" | "exceeds_max" | "nothing_to_take_back" | "setting_changed" | "kind_unavailable" | "has_team_members" | "hierarchy_cycle" | "hierarchy_too_deep" | "not_a_manager" | "no_own_tokens" | "form_changed" | "setup_not_held" | "not_holder" | "hold_ended" | "request_open" | "deployment_refused" | "automation_unavailable" | "request_ended" | "rate_limited" | "internal";
         Error: {
             error: {
                 code: components["schemas"]["ErrorCode"];
@@ -2367,6 +2702,320 @@ export interface components {
             /** @description Events waiting in the in-memory delivery queue. */
             queue_length: number;
         };
+        AutomationModeBody: {
+            mode: components["schemas"]["AutomationMode"];
+        };
+        /**
+         * @description Who can use automated deployment. `off`, nobody; `testing`, the testers; `on`, everyone who can acquire setups.
+         * @enum {string}
+         */
+        AutomationMode: "off" | "testing" | "on";
+        AutomationTester: {
+            /**
+             * Format: int64
+             * @description The user's id.
+             */
+            id: number;
+            /**
+             * @description Display name; never empty.
+             * @example Alice Example
+             */
+            name: string;
+            /** @example alice@example.com */
+            email: string;
+        };
+        AutomationStatus: {
+            mode: components["schemas"]["AutomationMode"];
+            form: {
+                saved: boolean;
+                /** @description A saved form can have none. */
+                field_count: number;
+                /**
+                 * Format: date-time
+                 * @description When it was last saved.
+                 */
+                updated_at: string | null;
+            };
+            /** @description The hook of the config file that receives deployment requests. */
+            receiver: {
+                configured: boolean;
+                /** @example webhook */
+                name: string | null;
+            };
+            /** @description The enabled service accounts that hold both
+             *     `deployment_requests:read` and `deployment_requests:write`, by name.
+             *     Hourglass cannot know which of them is the integration service.
+             *      */
+            service_accounts: {
+                /** Format: int64 */
+                id: number;
+                name: string;
+            }[];
+            /** @description Without a provider no setup is ever reported deployed. */
+            provider_configured: boolean;
+            /** @description The latest test request of the last 90 days; null when there is none. */
+            last_test: components["schemas"]["AutomationCall"] | null;
+            /** @description In the order they were added. Kept, without effect, while the mode is not `testing`. */
+            testers: components["schemas"]["AutomationTester"][];
+            /** @description How the requests made while the mode was `testing` ended. */
+            tester_requests: {
+                completed: number;
+                failed: number;
+            };
+            /** @description The latest calls to the integration service, newest first. */
+            calls: components["schemas"]["AutomationCall"][];
+        };
+        /** @description How one call to the integration service ended. What was sent is not kept. */
+        AutomationCall: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            kind: "submit" | "change" | "test";
+            /** @enum {string} */
+            action: "deploy" | "undeploy";
+            /** @description Name of the setup; null for a test. */
+            setup: string | null;
+            /**
+             * @description Display name of the person who made the call.
+             * @example Alice Example
+             */
+            by: string | null;
+            /** @enum {string} */
+            outcome: "accepted" | "refused" | "not_delivered";
+            /**
+             * @description Why it was not delivered; null for any other outcome.
+             * @enum {string|null}
+             */
+            reason: "unreachable" | "timeout" | "certificate" | "status" | "invalid_reply" | null;
+            /** @description What the service said when it refused, with secrets redacted; `HTTP 502` or the like when `reason` is `status`. */
+            message: string | null;
+            /** Format: int64 */
+            duration_ms: number;
+        };
+        /** @description The form a developer fills in to ask for a deployment (docs/design/deployment-requests.md, B1). */
+        DeploymentForm: {
+            /**
+             * Format: int64
+             * @description Goes up by one with every save; 0 when no form is saved.
+             */
+            revision: number;
+            fields: components["schemas"]["DeploymentFormField"][];
+        };
+        DeploymentFormField: {
+            /**
+             * @description Unique in the form. The integration service receives the answer under this key.
+             * @example channel
+             */
+            key: string;
+            /** @example Channel */
+            label: string;
+            /** @enum {string} */
+            type: "text" | "choice" | "secret" | "checkbox";
+            /** @description Absent in a request means false; always present in a response. Never
+             *     true for a secret. For a checkbox it means the box must be ticked.
+             *      */
+            required?: boolean;
+            help?: string;
+            /** @description The values of a `choice`, which has at least one; on no other type. */
+            choices?: string[];
+            /** @description Named alternatives to typing, on a `text` field only. */
+            presets?: components["schemas"]["DeploymentFormPreset"][];
+            /** @description What the field starts with: one of the choices for `choice`; a text
+             *     or a preset for `text`; a boolean for `checkbox`. Never on a secret.
+             *      */
+            default?: string | boolean | {
+                /** @description Key of one of the field's presets. */
+                preset: string;
+            };
+            show_when?: components["schemas"]["DeploymentFormCondition"];
+        };
+        DeploymentFormPreset: {
+            /**
+             * @description Unique within the field.
+             * @example latest_passed
+             */
+            key: string;
+            /** @example Latest that passed checks */
+            label: string;
+        };
+        /** @description The field shows only while another field is shown and has one of these values. */
+        DeploymentFormCondition: {
+            /**
+             * @description Key of another field of type `choice` or `checkbox`.
+             * @example channel
+             */
+            field: string;
+            /** @description Values of that field; `true` and `false`, as strings, for a checkbox. */
+            any_of: string[];
+        };
+        /**
+         * @description The answer to each shown field, by field key. A field with no answer is left out.
+         * @example {
+         *       "channel": {
+         *         "choice": "next"
+         *       },
+         *       "build": {
+         *         "preset": "latest_passed"
+         *       },
+         *       "keep_logs": {
+         *         "checked": true
+         *       }
+         *     }
+         */
+        DeploymentAnswers: {
+            [key: string]: components["schemas"]["DeploymentAnswer"];
+        };
+        /** @description Exactly one member, which says what kind of answer it is, so a preset is never mistaken for typed text. */
+        DeploymentAnswer: {
+            /** @description One of the field's choices. */
+            choice?: string;
+            text?: string;
+            /** @description Key of one of the field's presets. */
+            preset?: string;
+            /** @description Passed to the integration service and never kept. Blank means the service's default. */
+            secret?: string;
+            checked?: boolean;
+        };
+        DeploymentRequestCreate: {
+            /** @enum {string} */
+            action: "deploy" | "undeploy";
+            /**
+             * Format: int64
+             * @description The caller's hold the page showed. When it has ended the answer is `hold_ended`.
+             */
+            hold_id?: number;
+            /**
+             * Format: int64
+             * @description Revision of the form the answers were given to. Required for a deploy, absent for an undeploy.
+             */
+            form_revision?: number;
+            answers?: components["schemas"]["DeploymentAnswers"];
+            /**
+             * Format: date-time
+             * @description When to do it, with any UTC offset; stored in UTC. Null or absent means now.
+             */
+            run_at?: string | null;
+            /** @description For an undeploy, whether to release the setup once it is no longer deployed. */
+            release_when_deleted?: boolean;
+            /**
+             * Format: int64
+             * @description The scheduled request of the same hold that this one changes.
+             */
+            replaces?: number | null;
+        };
+        DeploymentRequestCancel: {
+            /** @description Required from an admin who is not the holder; refused from a holder who is not an admin. */
+            reason?: string;
+        };
+        /** @description A deployment request as its holder and the admins read it. It never has a secret, only whether one was given. */
+        DeploymentRequest: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description The request this one changed.
+             */
+            replaces: number | null;
+            /** @enum {string} */
+            action: "deploy" | "undeploy";
+            /** @enum {string} */
+            phase: "scheduled" | "due" | "in_progress" | "succeeded" | "failed" | "cancelled";
+            /** @description Due for 10 minutes or more without a report. */
+            overdue: boolean;
+            /**
+             * Format: date-time
+             * @description The chosen time; null when submitted for now.
+             */
+            run_at: string | null;
+            /**
+             * Format: date-time
+             * @description When it became due; null while it is scheduled.
+             */
+            due_at: string | null;
+            /**
+             * Format: date-time
+             * @description When it was stored.
+             */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            release_when_deleted: boolean;
+            /** Format: int64 */
+            hold_id: number;
+            /** Format: int64 */
+            setup_id: number;
+            /** @example lab-03 */
+            setup_name: string;
+            /** @description The fields that were shown when it was submitted, with the labels of that time. */
+            fields: components["schemas"]["DeploymentRequestField"][];
+            /** @description The answer to each field, by field key. */
+            answers: {
+                [key: string]: components["schemas"]["DeploymentRequestAnswer"];
+            };
+            /** @description The latest report of the integration service; null before the first. */
+            status: {
+                message: string | null;
+                /** Format: date-time */
+                observed_at: string | null;
+                /** Format: date-time */
+                received_at: string | null;
+                /** @description What the service resolved an answer to, by field key. */
+                resolved: {
+                    [key: string]: string;
+                };
+            } | null;
+            /**
+             * @description Why it was cancelled; present only on a cancelled request.
+             * @enum {string}
+             */
+            end_reason?: "holder" | "admin" | "replaced" | "hold_released" | "hold_releasing" | "hold_transferred";
+            /** @description The reason the admin gave; present only when an admin ended it. */
+            end_note?: string;
+        };
+        DeploymentRequestField: {
+            /** @example channel */
+            key: string;
+            /** @example Channel */
+            label: string;
+            /** @enum {string} */
+            type: "text" | "choice" | "secret" | "checkbox";
+            presets?: components["schemas"]["DeploymentFormPreset"][];
+        };
+        /** @description Exactly one member. A secret has only `secret_given`. */
+        DeploymentRequestAnswer: {
+            choice?: string;
+            text?: string;
+            /** @description Key of one of the field's presets. */
+            preset?: string;
+            checked?: boolean;
+            secret_given?: boolean;
+        };
+        DeploymentTestResult: {
+            /** @enum {string} */
+            outcome: "accepted" | "refused" | "not_delivered";
+            /** @description Why the service refused, with every submitted secret replaced by `[redacted]`; null for any other outcome. */
+            message: string | null;
+            /** @description The service's messages by field key, redacted the same way; empty unless it refused. */
+            fields: {
+                [key: string]: string;
+            };
+            /**
+             * @description Why the request was not delivered; null for any other outcome.
+             *     `invalid_reply`: a success status without a decision in the body.
+             *
+             * @enum {string|null}
+             */
+            reason: "unreachable" | "timeout" | "certificate" | "status" | "invalid_reply" | null;
+            /**
+             * @description The status the service answered with; present only when `reason` is `status`.
+             * @example 502
+             */
+            http_status?: number;
+            /** Format: int64 */
+            duration_ms: number;
+        };
         AuditEntry: {
             /** Format: int64 */
             id: number;
@@ -2402,7 +3051,7 @@ export interface components {
          * @description What a service account may call (one integration route each).
          * @enum {string}
          */
-        ServiceScope: "state:read" | "pressure:write" | "deployments:write" | "holds:release" | "weights:write";
+        ServiceScope: "state:read" | "pressure:write" | "deployments:write" | "holds:release" | "weights:write" | "deployment_requests:read" | "deployment_requests:write";
         /** @description A token as listed. The token itself is shown only once, when issued. */
         ServiceToken: {
             /** Format: int64 */
@@ -2605,6 +3254,123 @@ export interface components {
             /** @description Reported names that match no setup. */
             unknown: string[];
         };
+        OpenDeploymentRequests: {
+            /** Format: date-time */
+            server_time: string;
+            /**
+             * @description `off` only while requests made earlier are still open.
+             * @enum {string}
+             */
+            mode: "off" | "testing" | "on";
+            /**
+             * @description How long a request may be due without a report before it is overdue.
+             * @example 600
+             */
+            overdue_after_seconds: number;
+            requests: components["schemas"]["OpenDeploymentRequest"][];
+        };
+        /** @description An open request as the integration service reads it, here and in the `deployment_request.*` events. */
+        OpenDeploymentRequest: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description The request this one changed.
+             */
+            replaces: number | null;
+            /** @enum {string} */
+            action: "deploy" | "undeploy";
+            /** @enum {string} */
+            phase: "scheduled" | "due" | "in_progress";
+            /** @description Due for `overdue_after_seconds` or more without a report. */
+            overdue: boolean;
+            /**
+             * Format: date-time
+             * @description The chosen time; null when submitted for now.
+             */
+            run_at: string | null;
+            /**
+             * Format: date-time
+             * @description When it became due; null while it is scheduled.
+             */
+            due_at: string | null;
+            /**
+             * Format: date-time
+             * @description When it was stored.
+             */
+            created_at: string;
+            release_when_deleted: boolean;
+            /** @description The answer to each field, by field key. */
+            answers: {
+                [key: string]: components["schemas"]["DeploymentRequestAnswer"];
+            };
+            /** @description The latest report; null before the first. */
+            status: {
+                message: string | null;
+                /** Format: date-time */
+                observed_at: string | null;
+                /** Format: date-time */
+                received_at: string | null;
+                resolved: {
+                    [key: string]: string;
+                };
+            } | null;
+            /** @description The holder. */
+            user: {
+                /** Format: int64 */
+                id: number;
+                username: string;
+                email: string;
+                name: string;
+            };
+            setup: {
+                /** @example lab-03 */
+                name: string;
+                labels: components["schemas"]["Labels"];
+                details: {
+                    [key: string]: unknown;
+                } | null;
+            };
+            hold: {
+                /** Format: int64 */
+                id: number;
+                /** Format: date-time */
+                acquired_at: string;
+            };
+        };
+        DeploymentStatusReport: {
+            /** @enum {string} */
+            phase: "in_progress" | "succeeded" | "failed";
+            /** @description For a person; shown as plain text. Never put a secret in it. */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description Defaults to the time of receipt.
+             */
+            observed_at?: string;
+            /**
+             * @description What the service resolved an answer to, by field key. Keys are
+             *     fields of the request that are not secret. It replaces the values
+             *     reported earlier; without it they stay.
+             *
+             * @example {
+             *       "build": "5.0.4-207"
+             *     }
+             */
+            resolved?: {
+                [key: string]: string;
+            };
+        };
+        DeploymentStatusResult: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            phase: "in_progress" | "succeeded" | "failed";
+            /** Format: date-time */
+            observed_at: string;
+            /** Format: date-time */
+            received_at: string;
+        };
         IntegrationState: {
             /** Format: date-time */
             server_time: string;
@@ -2640,15 +3406,26 @@ export interface components {
         ServiceReleaseRequest: {
             reason: string;
         };
-        /** @description Figures some error codes come with (manager roles); absent for every
-         *     other error. `team_tokens_insufficient`: `team_tokens_left`.
+        /** @description What some error codes come with; absent for every other error. `team_tokens_insufficient`: `team_tokens_left`.
          *     `exceeds_max`: `max_tokens`, `mode`. `nothing_to_take_back`:
          *     `reason_code`, `mode`. `setting_changed`: `max_tokens`, `mode`,
          *     `reason_code`. `has_team_members`: `direct_report_count`.
          *     `hierarchy_cycle`: `user_id`, `manager_id`. `hierarchy_too_deep`:
          *     `max_depth`. `conflict` on a team change: `current_manager_id`.
+         *     `validation` of deployment answers: `fields`. `deployment_refused`:
+         *     `fields`, the service's messages, absent when it sent none.
+         *     `automation_unavailable`: `reason`, for admins only.
          *      */
         ErrorDetails: {
+            /** @description A message per field key of the deployment form. */
+            fields?: {
+                [key: string]: string;
+            };
+            /**
+             * @description Why the request was not delivered, as in the result of a test request.
+             * @enum {string}
+             */
+            reason?: "unreachable" | "timeout" | "certificate" | "status" | "invalid_reply";
             team_tokens_left?: components["schemas"]["Tokens"];
             max_tokens?: components["schemas"]["Tokens"];
             mode?: components["schemas"]["TakeBackMode"];
@@ -3797,6 +4574,128 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    getDeploymentForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The form. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentForm"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createDeploymentRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` from `GET /api/v1/session`. A missing or wrong token is 403 `csrf`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeploymentRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description The stored request. `due` when it was submitted for now, `scheduled` otherwise. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentRequest"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getDeploymentRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentRequest"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    cancelDeploymentRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` from `GET /api/v1/session`. A missing or wrong token is 403 `csrf`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DeploymentRequestCancel"];
+            };
+        };
+        responses: {
+            /** @description The cancelled request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentRequest"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     getTeam: {
         parameters: {
             query?: never;
@@ -4529,6 +5428,216 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    getAutomation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationStatus"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    setAutomationMode: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` from `GET /api/v1/session`. A missing or wrong token is 403 `csrf`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationModeBody"];
+            };
+        };
+        responses: {
+            /** @description The mode now in force. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationModeBody"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    addAutomationTester: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` from `GET /api/v1/session`. A missing or wrong token is 403 `csrf`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description The person's sign-in email; upper and lower case are the same.
+                     * @example alice@example.com
+                     */
+                    email: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The new tester. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationTester"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    removeAutomationTester: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` from `GET /api/v1/session`. A missing or wrong token is 403 `csrf`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getAutomationForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The saved form. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentForm"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    replaceAutomationForm: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` from `GET /api/v1/session`. A missing or wrong token is 403 `csrf`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeploymentForm"];
+            };
+        };
+        responses: {
+            /** @description The saved form. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentForm"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    sendTestRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` from `GET /api/v1/session`. A missing or wrong token is 403 `csrf`. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    answers: components["schemas"]["DeploymentAnswers"];
+                };
+            };
+        };
+        responses: {
+            /** @description How the test ended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentTestResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     getCollector: {
         parameters: {
             query?: never;
@@ -4905,6 +6014,64 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["ServiceUnauthenticated"];
             403: components["responses"]["ServiceForbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listOpenDeploymentRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The open requests, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenDeploymentRequests"];
+                };
+            };
+            401: components["responses"]["ServiceUnauthenticated"];
+            403: components["responses"]["ServiceForbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    reportDeploymentStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeploymentStatusReport"];
+            };
+        };
+        responses: {
+            /** @description The stored report. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentStatusResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["ServiceUnauthenticated"];
+            403: components["responses"]["ServiceForbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];

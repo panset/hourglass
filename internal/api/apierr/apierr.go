@@ -43,8 +43,18 @@ const (
 	HierarchyTooDeep       = "hierarchy_too_deep"       // 409
 	NotAManager            = "not_a_manager"            // 409
 	NoOwnTokens            = "no_own_tokens"            // 409
-	RateLimited            = "rate_limited"             // 429
-	Internal               = "internal"                 // 500
+	// Automated deployment requests (docs/design/deployment-requests.md, G).
+	FormChanged           = "form_changed"           // 409
+	SetupNotHeld          = "setup_not_held"         // 409
+	NotHolder             = "not_holder"             // 403
+	HoldEnded             = "hold_ended"             // 409
+	RequestOpen           = "request_open"           // 409
+	DeploymentRefused     = "deployment_refused"     // 409
+	AutomationUnavailable = "automation_unavailable" // 409
+	RequestEnded          = "request_ended"          // 409
+
+	RateLimited = "rate_limited" // 429
+	Internal    = "internal"     // 500
 )
 
 var statusOf = map[string]int{
@@ -78,6 +88,14 @@ var statusOf = map[string]int{
 	HierarchyTooDeep:       http.StatusConflict,
 	NotAManager:            http.StatusConflict,
 	NoOwnTokens:            http.StatusConflict,
+	FormChanged:            http.StatusConflict,
+	SetupNotHeld:           http.StatusConflict,
+	NotHolder:              http.StatusForbidden,
+	HoldEnded:              http.StatusConflict,
+	RequestOpen:            http.StatusConflict,
+	DeploymentRefused:      http.StatusConflict,
+	AutomationUnavailable:  http.StatusConflict,
+	RequestEnded:           http.StatusConflict,
 	RateLimited:            http.StatusTooManyRequests,
 	Internal:               http.StatusInternalServerError,
 }

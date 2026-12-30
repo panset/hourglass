@@ -25,6 +25,7 @@ import (
 	"github.com/panset/hourglass/internal/branding"
 	"github.com/panset/hourglass/internal/collector"
 	"github.com/panset/hourglass/internal/config"
+	"github.com/panset/hourglass/internal/deployments"
 	"github.com/panset/hourglass/internal/events"
 	"github.com/panset/hourglass/internal/holds"
 	"github.com/panset/hourglass/internal/ledger"
@@ -51,6 +52,7 @@ type extensions struct {
 	pressure hourglass.PressureSource
 	policy   hourglass.MeteringPolicy
 	hooks    []hourglass.Hook
+	receiver deployments.Receiver // the hook that answers deployment requests; nil when none does
 }
 
 // buildExtensions creates the configured extensions through the registry. An
@@ -84,6 +86,9 @@ func buildExtensions(cfg config.Config, defPressure, defPolicy string) (extensio
 			return x, fmt.Errorf("hooks[%d]: %w", i, err)
 		}
 		x.hooks = append(x.hooks, hook)
+	}
+	if x.receiver, err = deployments.FindReceiver(x.hooks); err != nil {
+		return x, err
 	}
 	return x, nil
 }
@@ -259,13 +264,15 @@ func Run(ctx context.Context, opts runhook.Options) error {
 		closeStore()
 		return err
 	}
+	deploySvc := deployments.New(deployments.Deps{Store: st, Receiver: ext.receiver, Clock: clock, Logger: log})
+	defer deploySvc.Close()
 	rt := ext.runtime(cfg.OIDC.Issuer)
 	rt.ReportedProviderMaxAge, _, _ = config.ReportedMaxAge(cfg.Provider) // validated by config.Validate
 	rt.ReportedPressureMaxAge, _, _ = config.ReportedMaxAge(&cfg.Pressure)
 	handler := api.New(api.Deps{
 		Store: st, Auth: authSvc, Holds: holdsSvc, Ledger: led, Events: disp, Collector: coll,
 		Clock: clock, Location: loc, Logger: log, Runtime: rt, Preapprovals: pre, Branding: brand,
-		Fallback: uiFallback(opts.UI, cfg.UI.Serve, log),
+		Deployments: deploySvc, Fallback: uiFallback(opts.UI, cfg.UI.Serve, log),
 	})
 
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
@@ -303,6 +310,15 @@ func Run(ctx context.Context, opts runhook.Options) error {
 			log.Error("collector stopped", "err", err)
 		}
 	}()
+	// The loop that makes scheduled deployment requests due.
+	dueCtx, stopDue := context.WithCancel(context.WithoutCancel(ctx))
+	dueDone := make(chan struct{})
+	go func() {
+		defer close(dueDone)
+		if err := deploySvc.Run(dueCtx); err != nil && !errors.Is(err, context.Canceled) {
+			log.Error("the deployment schedule stopped", "err", err)
+		}
+	}()
 	serveErr := make(chan error, 2)
 	go func() { serveErr <- wrapServe("http", serve(ln)) }()
 	log.Info("http listening", "addr", ln.Addr().String(), "tls", tlsCfg != nil)
@@ -317,10 +333,14 @@ func Run(ctx context.Context, opts runhook.Options) error {
 	case runErr = <-serveErr:
 	}
 
-	// Orderly shutdown: HTTP, collector, events, store; 10 seconds in total.
+	// Orderly shutdown: deployment calls, HTTP, collector and deployment
+	// schedule, events, store; 10 seconds in total.
 	log.Info("shutting down")
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ShutdownTimeout)
 	defer cancel()
+	// The deployment calls in flight end now, as not delivered, so the requests
+	// that wait for them end and each call's row is written before the store closes.
+	deploySvc.Close()
 	if err := srv.Shutdown(sctx); err != nil {
 		log.Error("http shutdown", "err", err)
 		_ = srv.Close()
@@ -332,10 +352,16 @@ func Run(ctx context.Context, opts runhook.Options) error {
 		}
 	}
 	stopColl()
+	stopDue()
 	select {
 	case <-collDone:
 	case <-sctx.Done():
 		log.Error("collector did not stop within the shutdown bound")
+	}
+	select {
+	case <-dueDone:
+	case <-sctx.Done():
+		log.Error("the deployment schedule did not stop within the shutdown bound")
 	}
 	if err := disp.Close(sctx); err != nil {
 		log.Error("events shutdown", "err", err)
