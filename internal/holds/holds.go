@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/panset/hourglass/internal/deployform"
 	"github.com/panset/hourglass/internal/events"
 	"github.com/panset/hourglass/internal/settings"
 	"github.com/panset/hourglass/internal/store"
@@ -158,6 +159,46 @@ func (s *Service) emit(e hourglass.Event) {
 	if s.d.Events != nil {
 		s.d.Events.Emit(e)
 	}
+}
+
+func (s *Service) emitAll(evs []hourglass.Event) {
+	for _, e := range evs {
+		s.emit(e)
+	}
+}
+
+// endRequests ends the open deployment request of h, a hold that has just
+// changed for reason inside tx, and returns the events that tell the
+// integration service. Queue them after the commit, before any hold.released
+// of the same change: a queued event cannot be taken back (section A7 of
+// docs/design/deployment-requests.md). A hold with no open request gives none.
+func (s *Service) endRequests(ctx context.Context, tx *store.Tx, h Hold, reason string, now time.Time) ([]hourglass.Event, error) {
+	ended, err := tx.CancelOpenDeploymentRequestsForHold(ctx, h.ID, reason, now)
+	if err != nil || len(ended) == 0 {
+		return nil, err
+	}
+	u, err := tx.GetUser(ctx, h.UserID)
+	if err != nil {
+		return nil, err
+	}
+	roles, err := tx.GetUserRoles(ctx, h.UserID)
+	if err != nil {
+		return nil, err
+	}
+	setup, err := tx.GetSetup(ctx, h.SetupID)
+	if err != nil {
+		return nil, err
+	}
+	var evs []hourglass.Event
+	for _, r := range ended {
+		e, err := deployform.CancelledEvent(r, *hgUser(u, roles), *hgSetup(setup), *hgHold(h, setup.Name), now)
+		if err != nil { // must not hold up the change; the service drops what the read no longer lists
+			s.log.Error("a deployment event could not be built", "request_id", r.ID, "err", err)
+			continue
+		}
+		evs = append(evs, e)
+	}
+	return evs, nil
 }
 
 // Acquire claims a setup for a user (HOLD-1). The checks run in a fixed
@@ -391,6 +432,7 @@ func (s *Service) Release(ctx context.Context, actorID, holdID int64, opts Relea
 
 	now := s.d.Clock.Now()
 	var out Hold
+	var ended []hourglass.Event
 	err = st.Tx(ctx, func(tx *store.Tx) error {
 		if err := tx.ReleaseHold(ctx, holdID, &actorID, opts.Reason, now); err != nil {
 			return err
@@ -412,7 +454,10 @@ func (s *Service) Release(ctx context.Context, actorID, holdID int64, opts Relea
 				return err
 			}
 		}
-		out, err = tx.GetHold(ctx, holdID)
+		if out, err = tx.GetHold(ctx, holdID); err != nil {
+			return err
+		}
+		ended, err = s.endRequests(ctx, tx, out, store.DeploymentEndHoldReleased, now)
 		return err
 	})
 	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrNotFound) {
@@ -421,6 +466,7 @@ func (s *Service) Release(ctx context.Context, actorID, holdID int64, opts Relea
 	if err != nil {
 		return Hold{}, err
 	}
+	s.emitAll(ended)
 
 	owneru, err := st.GetUser(ctx, h.UserID)
 	if err != nil {
@@ -454,6 +500,7 @@ func (s *Service) requestRelease(ctx context.Context, h Hold, setup store.Setup)
 		s.log.Warn("holds: load hold owner for event", "hold", h.ID, "err", ownerErr)
 	}
 	var out Hold
+	var ended []hourglass.Event
 	err := s.d.Store.Tx(ctx, func(tx *store.Tx) error {
 		cur, err := tx.GetHold(ctx, h.ID)
 		if err != nil {
@@ -470,6 +517,11 @@ func (s *Service) requestRelease(ctx context.Context, h Hold, setup store.Setup)
 		if err != nil {
 			return err
 		}
+		// A deployment request that has not started ends here; one in progress
+		// runs on, because the hold is still the holder's (DEP-20).
+		if ended, err = s.endRequests(ctx, tx, out, store.DeploymentEndHoldReleasing, now); err != nil {
+			return err
+		}
 		if first && ownerErr == nil {
 			s.emit(hourglass.Event{Type: hourglass.EventHoldReleasing, Time: now, User: hgUser(owner, roles), Setup: hgSetup(setup),
 				Hold: hgHold(out, setup.Name), Data: map[string]any{}})
@@ -482,6 +534,7 @@ func (s *Service) requestRelease(ctx context.Context, h Hold, setup store.Setup)
 	if err != nil {
 		return Hold{}, err
 	}
+	s.emitAll(ended)
 	return out, nil
 }
 
@@ -512,6 +565,7 @@ func (s *Service) ReleaseByService(ctx context.Context, account string, holdID i
 	}
 	now := s.d.Clock.Now()
 	var out Hold
+	var ended []hourglass.Event
 	err = st.Tx(ctx, func(tx *store.Tx) error {
 		if err := tx.ReleaseHoldByService(ctx, holdID, account, reason, now); err != nil {
 			return err
@@ -523,7 +577,10 @@ func (s *Service) ReleaseByService(ctx context.Context, account string, holdID i
 			Target: fmt.Sprintf("hold:%d", holdID), BeforeJSON: string(before), AfterJSON: string(after)}, now); err != nil {
 			return err
 		}
-		out, err = tx.GetHold(ctx, holdID)
+		if out, err = tx.GetHold(ctx, holdID); err != nil {
+			return err
+		}
+		ended, err = s.endRequests(ctx, tx, out, store.DeploymentEndHoldReleased, now)
 		return err
 	})
 	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrNotFound) {
@@ -532,6 +589,7 @@ func (s *Service) ReleaseByService(ctx context.Context, account string, holdID i
 	if err != nil {
 		return Hold{}, err
 	}
+	s.emitAll(ended)
 	owner, err := st.GetUser(ctx, h.UserID)
 	if err != nil {
 		s.log.Warn("holds: load hold owner for event", "hold", holdID, "err", err)

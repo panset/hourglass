@@ -122,11 +122,19 @@ func TestDEP4_ConditionOnItselfOrInALoopIsRefused(t *testing.T) {
 		return `{"key":"` + key + `","label":"` + label + `","type":"choice","choices":["1"]` + cond + `}`
 	}
 	form := func(fs ...string) string { return "[" + strings.Join(fs, ",") + "]" }
-	wantRefused(t, form(field("a", "A", "a")), "fields[0].show_when.field", "A")
-	wantRefused(t, form(field("a", "A", "b"), field("b", "B", "a")), "fields[0].show_when.field", "A")
-	wantRefused(t, form(field("a", "A", "c"), field("b", "B", "a"), field("c", "C", "b")), "fields[0].show_when.field", "A")
+	// Both refusals name the same member, so the message tells them apart.
+	refused := func(fields, at, label, message string) {
+		t.Helper()
+		wantRefused(t, fields, at, label)
+		if _, err := parseForm(t, fields).Validate(); err.Error() != label+": "+message+"." {
+			t.Errorf("refused with %q, want %q", err, label+": "+message+".")
+		}
+	}
+	refused(form(field("a", "A", "a")), "fields[0].show_when.field", "A", "a field cannot depend on itself")
+	refused(form(field("a", "A", "b"), field("b", "B", "a")), "fields[0].show_when.field", "A", "the conditions form a loop (A, B, A)")
+	refused(form(field("a", "A", "c"), field("b", "B", "a"), field("c", "C", "b")), "fields[0].show_when.field", "A", "the conditions form a loop (A, C, B, A)")
 	// The field named is in the loop, not one that only hangs on it.
-	wantRefused(t, form(field("d", "D", "a"), field("a", "A", "b"), field("b", "B", "a")), "fields[1].show_when.field", "A")
+	refused(form(field("d", "D", "a"), field("a", "A", "b"), field("b", "B", "a")), "fields[1].show_when.field", "A", "the conditions form a loop (A, B, A)")
 	// A chain is no loop, in any order, nor are two fields on one.
 	validForm(t, form(field("c", "C", "b"), field("b", "B", "a"), field("a", "A", ""), field("d", "D", "a")))
 }

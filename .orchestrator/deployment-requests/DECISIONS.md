@@ -457,3 +457,63 @@ fault: its client could open a second connection it never used, and `Shutdown` w
 for one; the client now opens one connection per request (`internal/app/receiver_test.go`), no
 assertion changed; 1000 runs and 300 under `-race` without failure; red with the cancel removed.
 Verification 12 started.
+
+## 2026-12-30 Task 12 (VERIFY the secrets, fable): pass; 07 to 11 verified and committed (3eaf099)
+
+A secret as given, and its JSON-, HTML- and URL-escaped forms, reached only the receiver in 259 attack
+requests against a real server with the real webhook receiver. 985 top-level Go tests uncached, six full
+runs without a failure; 520 UI tests; a named test red for each of DEP-2, 6, 10, 11, 12, 13, 23 and the
+shutdown; removing the redaction or the stripping turns named DEP-5 tests red. The three allowed
+existing-test edits were judged sound; recorded as D145 (REVIEW) in `docs/decisions.md`. Nine findings,
+none blocking:
+1. For the owner: a secret the service repeats in a changed form (shortened, split, re-encoded) inside
+   a refusal is not redacted; the text goes to the holder's own response and is stored in the admins'
+   call log for 90 days. Within DEP-5 as worded. The verifier recommends storing only "refused" for
+   submit and change calls. Put to the owner.
+2. The redaction mark shows where a weak secret sat. No code; a note for the guide (task 21).
+3. A test request writes no audit entry; design F against G, and `docs/SPEC.md` ADM-3 says every admin
+   action is audited. Put to the owner.
+4. No test of its own for the "condition on itself" check. 12b.
+5. No test pins "latest by `created_at` first". Task 13.
+6. `callBearer` picks its address by path length. 12b.
+7. An ERROR log line when a browser leaves mid-submit. 12b.
+8. A shutdown-cancelled call is recorded as `timeout`. Accepted; a note for the admin page (task 16).
+9. Six untracked files of the earlier manager-roles job hold the owner's local instance name; they
+   must not be committed. The orchestrator stages by path and has not touched them.
+Not verified by 12: the UI row of section F; the lints in `./ci.sh` other than the core-generic check.
+The small "design is silent" decisions of tasks 07 to 11 stay in their RESULT.md files; task 22 drafts
+their rows for `docs/decisions.md`. 12b started; verifier 15 covers it.
+
+## 2026-12-30 Task 12b (three small findings of 12): done, to be verified by 15
+
+Finding 4: the test asserts each refusal's full message; either check disabled alone turns it red.
+Finding 6: `callBearer` gives each path an address from a counter. Finding 7: `writeError` logs a
+cancelled request whose client has left as "client went away" at info, with method and path only; real
+failures still log at error; a new test covers it. Noted for verifier 15: `writeError` serves every
+route, so the log level changes for client disconnects on routes that existed in `v1.9.0` too.
+`./ci.sh` exit 0; 986 top-level Go tests uncached. Task 13 started.
+
+## 2026-12-30 Task 13 (hold changes, release on undeploy, the prune): done, to be verified by 15
+
+A request ends with its hold in the four hold-end writers and at the start of a pending release; a
+poll confirms successes, releases after an undeploy with the option, and the daily prune keeps each
+active hold's latest request. No existing assertion moved. `./ci.sh` exit 0; the agent reports 1001
+top-level Go tests (2625 with subtests), 520 UI tests, 33 deliberate breaks red, `-race` clean. Not
+tried: a running server or the real webhook. Five decisions in its RESULT.md, two passed to 15: a
+provider removed from the config after a succeeded undeploy with the option leads to a release at the
+next poll; a success reported during a poll can release in that poll but is not confirmed by it.
+Task 14 started.
+
+## 2026-12-30 Task 14 (what a user may do, the permissions matrix): done, to be verified by 15
+
+One route (count 75). `/setups`, `/me/holds` and the admin request list tell each user what applies;
+nothing added while off or for a non-tester. All 14 new routes tested for 12 principals in 5 states;
+R1 to R8 each checked against the response; 42 breaks red. `./ci.sh` exit 0; the agent reports 1015
+top-level Go tests and 520 UI tests. Only the route count and route lists moved. Not checked: a running
+server or a browser.
+- For the owner (design against requirements): DEP-16 asks for "the last result for each setup"; the
+  design says "the last ended request"; a replaced request becomes the last ended and hides an earlier
+  "Failed". Built as the design says; the agent suggests leaving replaced requests out of that list.
+  Put to the owner; verifier 15 reproduces it.
+- Smaller: Change is not offered when the server would refuse it; `form_revision` is absent when the
+  feature is not available. Verification 15 started.

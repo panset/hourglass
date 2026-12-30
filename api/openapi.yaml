@@ -1932,6 +1932,30 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/admin/automation/requests:
+    get:
+      operationId: listAutomationRequests
+      tags: [Admin automation]
+      summary: Open deployment requests and the last ended one of each setup
+      description: |
+        DEP-16. Every open request, oldest first, then the request that ended
+        last on each setup. Answers in every value of the setting. An ended
+        request is kept for 90 days, and longer while it is the latest of an
+        active hold. The answers of a request are read from
+        `GET /api/v1/deployment-requests/{id}`.
+      x-roles: admin
+      responses:
+        '200':
+          description: The requests.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AutomationRequestList'}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/v1/admin/collector:
     get:
       operationId: getCollector
@@ -2998,6 +3022,21 @@ components:
             name: {type: string}
         release_reason: {type: string, nullable: true}
         forced: {type: boolean, description: Released by an admin other than the holder.}
+        automation_available:
+          type: boolean
+          enum: [true]
+          description: >-
+            Only in `GET /api/v1/me/holds`, on an active hold, when automated deployment is available to the caller;
+            absent otherwise.
+        open_request:
+          type: object
+          description: Only in `GET /api/v1/me/holds`, while the hold has an open deployment request; absent otherwise.
+          required: [action, phase, run_at]
+          properties:
+            action: {type: string, enum: [deploy, undeploy]}
+            phase: {type: string, enum: [scheduled, due, in_progress]}
+            run_at: {type: string, format: date-time, nullable: true, description: The chosen time; null when submitted for now.}
+          additionalProperties: false
     LedgerEntryType:
       type: string
       enum: [allowance, grant, debit, expiry, carryover, reset, assignment, takeback]
@@ -3249,6 +3288,51 @@ components:
           type: object
           nullable: true
           description: Null for users who are not admins.
+        automation: {$ref: '#/components/schemas/SetupAutomation'}
+    SetupAutomation:
+      type: object
+      description: |
+        What the caller may do with automated deployment on this setup (DEP-1).
+        Absent when nothing applies: while the feature is not available to the
+        caller, on anyone else's hold and on a free setup that cannot be deployed
+        now. On a free setup it has only `can_acquire_and_deploy`. On the caller's
+        own hold it has `can_deploy`, `can_undeploy`, `request` and
+        `form_revision`; when the feature is not available to the caller it is
+        there only while the hold has an open request, without `form_revision`.
+      properties:
+        can_acquire_and_deploy: {type: boolean, enum: [true], description: Free setup only.}
+        can_deploy: {type: boolean}
+        can_undeploy: {type: boolean}
+        form_revision: {type: integer, format: int64, minimum: 1, description: Of the saved form.}
+        request:
+          description: The hold's latest request, open or ended; null when it has none.
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/SetupAutomationRequest'
+      additionalProperties: false
+    SetupAutomationRequest:
+      type: object
+      required: [id, action, phase, overdue, run_at, release_when_deleted, message, updated_at, can_change, can_cancel]
+      properties:
+        id: {type: integer, format: int64}
+        action: {type: string, enum: [deploy, undeploy]}
+        phase: {type: string, enum: [scheduled, due, in_progress, succeeded, failed, cancelled]}
+        overdue: {type: boolean, description: Due for 10 minutes or more without a report.}
+        run_at: {type: string, format: date-time, nullable: true, description: The chosen time; null when submitted for now.}
+        release_when_deleted: {type: boolean}
+        message: {type: string, nullable: true, maxLength: 500, description: The latest message of the integration service.}
+        updated_at: {type: string, format: date-time}
+        can_change: {type: boolean}
+        can_cancel: {type: boolean}
+        end_reason:
+          type: string
+          enum: [holder, admin, replaced, hold_released, hold_releasing, hold_transferred]
+          description: Why it was cancelled; present only on a cancelled request.
+        confirmed:
+          type: boolean
+          enum: [true]
+          description: A poll has agreed with the reported success (DEP-14); absent otherwise.
+      additionalProperties: false
     SetupList:
       type: object
       required: [setups, display_label_keys, label_index, summary, metering_description, reported_weights_enabled, pricing]
@@ -3890,6 +3974,43 @@ components:
           maxLength: 200
           description: What the service said when it refused, with secrets redacted; `HTTP 502` or the like when `reason` is `status`.
         duration_ms: {type: integer, format: int64, minimum: 0}
+      additionalProperties: false
+    AutomationRequestList:
+      type: object
+      required: [requests]
+      properties:
+        requests:
+          type: array
+          items: {$ref: '#/components/schemas/AutomationRequest'}
+      additionalProperties: false
+    AutomationRequest:
+      type: object
+      description: A deployment request in the admin's list.
+      required: [id, setup_id, setup_name, holder, action, phase, overdue, run_at, due_at, updated_at, message]
+      properties:
+        id: {type: integer, format: int64}
+        setup_id: {type: integer, format: int64}
+        setup_name: {type: string, example: lab-03}
+        holder:
+          type: object
+          description: The person who made the request.
+          required: [id, name]
+          properties:
+            id: {type: integer, format: int64}
+            name: {type: string, description: Display name; never empty., example: Alice Example}
+          additionalProperties: false
+        action: {type: string, enum: [deploy, undeploy]}
+        phase: {type: string, enum: [scheduled, due, in_progress, succeeded, failed, cancelled]}
+        overdue: {type: boolean, description: Due for 10 minutes or more without a report.}
+        run_at: {type: string, format: date-time, nullable: true, description: The chosen time; null when submitted for now.}
+        due_at: {type: string, format: date-time, nullable: true, description: When it became due; null when it never did.}
+        updated_at: {type: string, format: date-time}
+        message: {type: string, nullable: true, maxLength: 500, description: The latest message of the integration service.}
+        end_reason:
+          type: string
+          enum: [holder, admin, replaced, hold_released, hold_releasing, hold_transferred]
+          description: Why it was cancelled; present only on a cancelled request.
+        end_note: {type: string, maxLength: 500, description: The reason the admin gave; present only when an admin ended it.}
       additionalProperties: false
     DeploymentForm:
       type: object

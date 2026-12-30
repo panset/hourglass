@@ -248,3 +248,70 @@ func (a *API) deploymentResponse(w http.ResponseWriter, r *http.Request, status 
 	out.SetupName = setup.Name
 	writeJSON(w, status, out)
 }
+
+// ---- what a user may do: GET /api/v1/setups and GET /api/v1/me/holds ----
+
+// setupAutomationJSON is the automation object of a setup (D3): on a free
+// setup only can_acquire_and_deploy, on the caller's own hold the other
+// members, on anyone else's hold no object. Without the feature only an open
+// request shows, and then form_revision is absent.
+type setupAutomationJSON struct {
+	CanAcquireAndDeploy bool `json:"can_acquire_and_deploy,omitempty"`
+	*ownAutomationJSON       // nil on a free setup
+}
+
+type ownAutomationJSON struct {
+	CanDeploy    bool            `json:"can_deploy"`
+	CanUndeploy  bool            `json:"can_undeploy"`
+	FormRevision int64           `json:"form_revision,omitempty"` // from 1
+	Request      *rowRequestJSON `json:"request"`                 // null: none
+}
+
+// rowRequestJSON is the latest request of the caller's hold as the Setups row
+// shows it. The admin's reason is not in it: the request's own route has it.
+type rowRequestJSON struct {
+	ID                 int64   `json:"id"`
+	Action             string  `json:"action"`
+	Phase              string  `json:"phase"`
+	Overdue            bool    `json:"overdue"`
+	RunAt              *string `json:"run_at"`
+	ReleaseWhenDeleted bool    `json:"release_when_deleted"`
+	Message            *string `json:"message"`
+	UpdatedAt          string  `json:"updated_at"`
+	CanChange          bool    `json:"can_change"`
+	CanCancel          bool    `json:"can_cancel"`
+	EndReason          string  `json:"end_reason,omitempty"` // only on a cancelled one
+	Confirmed          bool    `json:"confirmed,omitempty"`  // a poll agreed with the success (DEP-14)
+}
+
+// openRequestJSON is the open request of a hold in GET /api/v1/me/holds.
+type openRequestJSON struct {
+	Action string  `json:"action"`
+	Phase  string  `json:"phase"`
+	RunAt  *string `json:"run_at"`
+}
+
+// ownHoldAutomation is the automation object of the caller's own active hold,
+// nil when nothing applies to it.
+func ownHoldAutomation(access *deployments.Access, h store.Hold, s store.Setup) *setupAutomationJSON {
+	ha := access.Hold(h, s)
+	if ha == nil {
+		return nil
+	}
+	out := &ownAutomationJSON{CanDeploy: ha.CanDeploy, CanUndeploy: ha.CanUndeploy, FormRevision: access.FormRevision}
+	if r := ha.Request; r != nil {
+		out.Request = &rowRequestJSON{ID: r.ID, Action: r.Action, Phase: r.Phase, Overdue: ha.Overdue, RunAt: tsPtr(r.RunAt),
+			ReleaseWhenDeleted: r.ReleaseWhenDeleted, Message: nullIfEmpty(r.StatusMessage), UpdatedAt: ts(r.UpdatedAt),
+			CanChange: ha.CanChange, CanCancel: ha.CanCancel, EndReason: r.EndReason, Confirmed: r.ConfirmedAt != nil}
+	}
+	return &setupAutomationJSON{ownAutomationJSON: out}
+}
+
+// holdAutomationOf is what GET /api/v1/me/holds adds to an active hold.
+func holdAutomationOf(access *deployments.Access, holdID int64) holdAutomationJSON {
+	out := holdAutomationJSON{AutomationAvailable: access.Available}
+	if r := access.OpenRequest(holdID); r != nil {
+		out.OpenRequest = &openRequestJSON{Action: r.Action, Phase: r.Phase, RunAt: tsPtr(r.RunAt)}
+	}
+	return out
+}

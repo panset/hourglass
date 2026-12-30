@@ -10,6 +10,7 @@ go_library(
     importpath = "github.com/panset/hourglass/internal/holds",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/deployform",
         "//internal/events",
         "//internal/settings",
         "//internal/store",
@@ -21,6 +22,7 @@ go_test(
     name = "holds_test",
     srcs = [
         "block_test.go",
+        "deployment_test.go",
         "holds_test.go",
         "manager_test.go",
         "pending_test.go",

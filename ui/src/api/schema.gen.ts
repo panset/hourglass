@@ -1373,6 +1373,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/automation/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open deployment requests and the last ended one of each setup
+         * @description DEP-16. Every open request, oldest first, then the request that ended
+         *     last on each setup. Answers in every value of the setting. An ended
+         *     request is kept for 90 days, and longer while it is the latest of an
+         *     active hold. The answers of a request are read from
+         *     `GET /api/v1/deployment-requests/{id}`.
+         *
+         */
+        get: operations["listAutomationRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/collector": {
         parameters: {
             query?: never;
@@ -2041,6 +2066,23 @@ export interface components {
             release_reason: string | null;
             /** @description Released by an admin other than the holder. */
             forced: boolean;
+            /**
+             * @description Only in `GET /api/v1/me/holds`, on an active hold, when automated deployment is available to the caller; absent otherwise.
+             * @enum {boolean}
+             */
+            automation_available?: true;
+            /** @description Only in `GET /api/v1/me/holds`, while the hold has an open deployment request; absent otherwise. */
+            open_request?: {
+                /** @enum {string} */
+                action: "deploy" | "undeploy";
+                /** @enum {string} */
+                phase: "scheduled" | "due" | "in_progress";
+                /**
+                 * Format: date-time
+                 * @description The chosen time; null when submitted for now.
+                 */
+                run_at: string | null;
+            };
         };
         /**
          * @description `assignment` and `takeback` (v1.7.0) are tokens a manager assigned to or took back from the user.
@@ -2254,6 +2296,63 @@ export interface components {
             details: unknown;
             /** @description Null for users who are not admins. */
             admin: components["schemas"]["SetupAdminFields"] | null;
+            automation?: components["schemas"]["SetupAutomation"];
+        };
+        /** @description What the caller may do with automated deployment on this setup (DEP-1).
+         *     Absent when nothing applies: while the feature is not available to the
+         *     caller, on anyone else's hold and on a free setup that cannot be deployed
+         *     now. On a free setup it has only `can_acquire_and_deploy`. On the caller's
+         *     own hold it has `can_deploy`, `can_undeploy`, `request` and
+         *     `form_revision`; when the feature is not available to the caller it is
+         *     there only while the hold has an open request, without `form_revision`.
+         *      */
+        SetupAutomation: {
+            /**
+             * @description Free setup only.
+             * @enum {boolean}
+             */
+            can_acquire_and_deploy?: true;
+            can_deploy?: boolean;
+            can_undeploy?: boolean;
+            /**
+             * Format: int64
+             * @description Of the saved form.
+             */
+            form_revision?: number;
+            /** @description The hold's latest request, open or ended; null when it has none. */
+            request?: components["schemas"]["SetupAutomationRequest"] | null;
+        };
+        SetupAutomationRequest: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            action: "deploy" | "undeploy";
+            /** @enum {string} */
+            phase: "scheduled" | "due" | "in_progress" | "succeeded" | "failed" | "cancelled";
+            /** @description Due for 10 minutes or more without a report. */
+            overdue: boolean;
+            /**
+             * Format: date-time
+             * @description The chosen time; null when submitted for now.
+             */
+            run_at: string | null;
+            release_when_deleted: boolean;
+            /** @description The latest message of the integration service. */
+            message: string | null;
+            /** Format: date-time */
+            updated_at: string;
+            can_change: boolean;
+            can_cancel: boolean;
+            /**
+             * @description Why it was cancelled; present only on a cancelled request.
+             * @enum {string}
+             */
+            end_reason?: "holder" | "admin" | "replaced" | "hold_released" | "hold_releasing" | "hold_transferred";
+            /**
+             * @description A poll has agreed with the reported success (DEP-14); absent otherwise.
+             * @enum {boolean}
+             */
+            confirmed?: true;
         };
         SetupList: {
             /** @description The `reported_weights` setting is on, so prices may change, even for a setup with no reported weight yet. */
@@ -2793,6 +2892,55 @@ export interface components {
             message: string | null;
             /** Format: int64 */
             duration_ms: number;
+        };
+        AutomationRequestList: {
+            requests: components["schemas"]["AutomationRequest"][];
+        };
+        /** @description A deployment request in the admin's list. */
+        AutomationRequest: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            setup_id: number;
+            /** @example lab-03 */
+            setup_name: string;
+            /** @description The person who made the request. */
+            holder: {
+                /** Format: int64 */
+                id: number;
+                /**
+                 * @description Display name; never empty.
+                 * @example Alice Example
+                 */
+                name: string;
+            };
+            /** @enum {string} */
+            action: "deploy" | "undeploy";
+            /** @enum {string} */
+            phase: "scheduled" | "due" | "in_progress" | "succeeded" | "failed" | "cancelled";
+            /** @description Due for 10 minutes or more without a report. */
+            overdue: boolean;
+            /**
+             * Format: date-time
+             * @description The chosen time; null when submitted for now.
+             */
+            run_at: string | null;
+            /**
+             * Format: date-time
+             * @description When it became due; null when it never did.
+             */
+            due_at: string | null;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description The latest message of the integration service. */
+            message: string | null;
+            /**
+             * @description Why it was cancelled; present only on a cancelled request.
+             * @enum {string}
+             */
+            end_reason?: "holder" | "admin" | "replaced" | "hold_released" | "hold_releasing" | "hold_transferred";
+            /** @description The reason the admin gave; present only when an admin ended it. */
+            end_note?: string;
         };
         /** @description The form a developer fills in to ask for a deployment (docs/design/deployment-requests.md, B1). */
         DeploymentForm: {
@@ -5635,6 +5783,29 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listAutomationRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationRequestList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
         };
     };

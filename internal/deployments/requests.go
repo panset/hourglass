@@ -475,7 +475,7 @@ func (s *Service) Cancel(ctx context.Context, c Caller, id int64, reason string)
 		case asAdmin:
 		case reason != "":
 			return invalid("reason", "Only an admin gives a reason.")
-		case req.Phase != store.DeploymentScheduled && !deployform.Overdue(req, now):
+		case !holderCanCancel(req, now):
 			return refuse(CodeConflict, "It has already started and cannot be cancelled.")
 		}
 		end := store.DeploymentEndHolder

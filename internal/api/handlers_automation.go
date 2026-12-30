@@ -447,3 +447,60 @@ func (a *API) removeAutomationTester(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// automationRequest is a request in the admin's list (DEP-16).
+type automationRequest struct {
+	ID        int64            `json:"id"`
+	SetupID   int64            `json:"setup_id"`
+	SetupName string           `json:"setup_name"`
+	Holder    automationHolder `json:"holder"`
+	Action    string           `json:"action"`
+	Phase     string           `json:"phase"`
+	Overdue   bool             `json:"overdue"`
+	RunAt     *string          `json:"run_at"`
+	DueAt     *string          `json:"due_at"`
+	UpdatedAt string           `json:"updated_at"`
+	Message   *string          `json:"message"`
+	EndReason string           `json:"end_reason,omitempty"`
+	EndNote   string           `json:"end_note,omitempty"`
+}
+
+type automationHolder struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// listAutomationRequests is GET /api/v1/admin/automation/requests: every open
+// request, then the one that ended last on each setup (DEP-16). It answers in
+// every mode.
+func (a *API) listAutomationRequests(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	open, last, err := a.d.Deployments.Requests(ctx)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	setups, err := a.d.Store.ListSetups(ctx, false)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	names := make(map[int64]string, len(setups))
+	for _, s := range setups {
+		names[s.ID] = s.Name
+	}
+	users, err := a.usersByID(ctx)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	now := a.d.Clock.Now()
+	list := make([]automationRequest, 0, len(open)+len(last))
+	for _, q := range append(open, last...) {
+		list = append(list, automationRequest{ID: q.ID, SetupID: q.SetupID, SetupName: names[q.SetupID],
+			Holder: automationHolder{ID: q.UserID, Name: userDisplayName(users[q.UserID])}, Action: q.Action, Phase: q.Phase,
+			Overdue: deployform.Overdue(q, now), RunAt: tsPtr(q.RunAt), DueAt: tsPtr(q.DueAt), UpdatedAt: ts(q.UpdatedAt),
+			Message: nullIfEmpty(q.StatusMessage), EndReason: q.EndReason, EndNote: q.EndNote})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"requests": list})
+}

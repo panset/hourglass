@@ -12,10 +12,12 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/panset/hourglass/internal/deployform"
 	"github.com/panset/hourglass/internal/ledger"
 	"github.com/panset/hourglass/internal/metering"
 	"github.com/panset/hourglass/internal/rules"
@@ -216,6 +218,11 @@ func (c *Collector) pruneIfDue(ctx context.Context) {
 		c.log.Error("prune event deliveries", "err", err)
 	} else if n > 0 {
 		c.log.Info("pruned event deliveries", "rows", n)
+	}
+	if n, err := st.PruneDeployments(ctx, now.Add(-EventRetention)); err != nil {
+		c.log.Error("prune deployment requests and calls", "err", err)
+	} else if n > 0 {
+		c.log.Info("pruned deployment requests and calls", "rows", n)
 	}
 	if n, err := st.DeleteExpiredSessions(ctx, now); err != nil {
 		c.log.Error("delete expired sessions", "err", err)
@@ -560,16 +567,27 @@ func (c *Collector) poll(ctx context.Context, t time.Time, runID int64) (*result
 			res.debits += debits
 			res.view.Decisions[h.row.ID] = h.decision
 		}
-		// HOLD-7: after metering, complete every pending release whose setup
-		// is no longer reported. Only a successful poll gets here (HOLD-9).
+		// Before any release: a success is confirmed on an active hold only.
+		if err := confirmDeployments(ctx, tx, t, func(setupID int64) (reported, known bool) {
+			si := byID[setupID]
+			return si != nil && allocationFor(si) != nil, si != nil
+		}); err != nil {
+			return fmt.Errorf("confirm deployment requests: %w", err)
+		}
+		// HOLD-7 and DEP-19: after metering, release every hold that waits for
+		// its setup to be gone and whose setup is no longer reported. Only a
+		// successful poll gets here (HOLD-9). The undeploys are read here, in the
+		// write transaction, so a request made while the provider was asked counts.
+		undeployed, err := tx.HoldsToReleaseAfterUndeploy(ctx)
+		if err != nil {
+			return fmt.Errorf("holds to release after an undeploy: %w", err)
+		}
 		for _, h := range holds {
-			ev, err := c.completeRelease(ctx, tx, h, t, allocationFor(h.setup) != nil)
+			evs, err := c.completeRelease(ctx, tx, h, t, allocationFor(h.setup) != nil, slices.Contains(undeployed, h.row.ID))
 			if err != nil {
 				return fmt.Errorf("hold %d: complete release: %w", h.row.ID, err)
 			}
-			if ev != nil {
-				res.events = append(res.events, *ev)
-			}
+			res.events = append(res.events, evs...)
 		}
 		if err := writeOrphans(ctx, tx, setups, holds, reported, t); err != nil {
 			return err
@@ -720,12 +738,31 @@ func (c *Collector) billOwners(ctx context.Context, tx *store.Tx, cur store.Hold
 	return events, debits, nil
 }
 
-// completeRelease releases a hold whose release was requested while its setup
-// was deployed, once the setup is no longer reported (HOLD-7). The hold is
-// read again inside tx, so a hold released or requested meanwhile is seen as
-// it now is. released_by is the owner; the poll time is the release time. It
-// returns the hold.released event to emit after commit, or nil.
-func (c *Collector) completeRelease(ctx context.Context, tx *store.Tx, h *holdInfo, t time.Time, reportedNow bool) (*hourglass.Event, error) {
+// confirmDeployments records the poll at t on each reported success it agrees
+// with: the setup is reported after a deploy, or not reported after an undeploy
+// (DEP-14). It changes nothing else of the request and nothing of its hold.
+func confirmDeployments(ctx context.Context, tx *store.Tx, t time.Time, setup func(id int64) (reported, known bool)) error {
+	succeeded, err := tx.DeploymentRequestsToConfirm(ctx, t)
+	if err != nil {
+		return err
+	}
+	var agreed []int64
+	for _, r := range succeeded {
+		if reported, known := setup(r.SetupID); known && reported == (r.Action == store.DeploymentDeploy) {
+			agreed = append(agreed, r.ID)
+		}
+	}
+	return tx.ConfirmDeploymentRequests(ctx, agreed, t)
+}
+
+// completeRelease releases a hold once its setup is no longer reported, when
+// its release was requested while the setup was deployed (HOLD-7), or when
+// undeployed says that its latest request is a succeeded undeploy with "release
+// when deleted" (DEP-19). The hold is read again inside tx, so a hold released
+// or requested meanwhile is seen as it now is. released_by is the owner; the
+// poll time is the release time. An open deployment request ends with the hold
+// (DEP-20). It returns the events to emit after commit, hold.released last.
+func (c *Collector) completeRelease(ctx context.Context, tx *store.Tx, h *holdInfo, t time.Time, reportedNow, undeployed bool) ([]hourglass.Event, error) {
 	if reportedNow {
 		return nil, nil
 	}
@@ -733,7 +770,7 @@ func (c *Collector) completeRelease(ctx context.Context, tx *store.Tx, h *holdIn
 	if err != nil {
 		return nil, err
 	}
-	if cur.ReleasedAt != nil || cur.ReleaseRequestedAt == nil {
+	if cur.ReleasedAt != nil || (cur.ReleaseRequestedAt == nil && !undeployed) {
 		return nil, nil
 	}
 	owner := cur.UserID
@@ -744,8 +781,21 @@ func (c *Collector) completeRelease(ctx context.Context, tx *store.Tx, h *holdIn
 		return nil, err
 	}
 	hold, setup, user := toHold(cur, h.setup.row.Name), h.setup.state.Setup, h.state.User
-	return &hourglass.Event{Type: hourglass.EventHoldReleased, Time: t, User: &user, Setup: &setup, Hold: &hold,
-		Data: map[string]any{"forced": false, "reason": ""}}, nil
+	ended, err := tx.CancelOpenDeploymentRequestsForHold(ctx, cur.ID, store.DeploymentEndHoldReleased, t)
+	if err != nil {
+		return nil, err
+	}
+	var evs []hourglass.Event
+	for _, r := range ended {
+		e, err := deployform.CancelledEvent(r, user, setup, hold, t)
+		if err != nil { // must not fail the poll; the service drops what the read no longer lists
+			c.log.Error("a deployment event could not be built", "request_id", r.ID, "err", err)
+			continue
+		}
+		evs = append(evs, e)
+	}
+	return append(evs, hourglass.Event{Type: hourglass.EventHoldReleased, Time: t, User: &user, Setup: &setup, Hold: &hold,
+		Data: map[string]any{"forced": false, "reason": ""}}), nil
 }
 
 // writeOrphans records allocations that match a setup with no active hold

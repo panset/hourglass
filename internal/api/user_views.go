@@ -61,6 +61,14 @@ type holdJSON struct {
 	ReleasedBy         *userRefJSON      `json:"released_by"`
 	ReleaseReason      *string           `json:"release_reason"`
 	Forced             bool              `json:"forced"`
+	holdAutomationJSON
+}
+
+// holdAutomationJSON is what GET /api/v1/me/holds adds to the caller's active
+// holds; no other route sets it. Each member is absent when it does not apply.
+type holdAutomationJSON struct {
+	AutomationAvailable bool             `json:"automation_available,omitempty"`
+	OpenRequest         *openRequestJSON `json:"open_request,omitempty"`
 }
 
 // lab is the per-request view of the lab every user route needs: settings,

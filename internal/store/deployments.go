@@ -51,6 +51,12 @@ const (
 // openDeployment is the condition of the index deployment_requests_one_open.
 const openDeployment = `phase IN ('scheduled', 'due', 'in_progress')`
 
+// latestOfHold is the condition that the row r is the latest request of its
+// hold: by the time it was stored, then by id. An id is drawn before the
+// integration service is asked, so ids alone do not follow the order of storing.
+const latestOfHold = `NOT EXISTS (SELECT 1 FROM deployment_requests later WHERE later.hold_id = r.hold_id
+	AND (later.created_at, later.id) > (r.created_at, r.id))`
+
 // ---- deployment_form ----
 
 // DeploymentForm is the single row of deployment_form.
@@ -441,8 +447,7 @@ func (tx *Tx) updateDeploymentRequests(ctx context.Context, ids []int64, set str
 func (q *queries) HoldsToReleaseAfterUndeploy(ctx context.Context) ([]int64, error) {
 	return collect(ctx, q.db, scanID, `SELECT r.hold_id FROM deployment_requests r JOIN holds h ON h.id = r.hold_id
 		WHERE h.released_at IS NULL AND r.action = 'undeploy' AND r.phase = 'succeeded' AND r.release_when_deleted = 1
-		AND NOT EXISTS (SELECT 1 FROM deployment_requests later WHERE later.hold_id = r.hold_id
-			AND (later.created_at, later.id) > (r.created_at, r.id))
+		AND `+latestOfHold+`
 		ORDER BY r.hold_id`)
 }
 
@@ -454,8 +459,7 @@ func (q *queries) DeploymentRequestsToConfirm(ctx context.Context, polledAt time
 	return collect(ctx, q.db, scanDeploymentRequest, `SELECT `+deploymentRequestCols+` FROM deployment_requests AS r
 		WHERE phase = 'succeeded' AND confirmed_at IS NULL AND status_received_at < ?
 		AND hold_id IN (SELECT id FROM holds WHERE released_at IS NULL)
-		AND NOT EXISTS (SELECT 1 FROM deployment_requests later WHERE later.hold_id = r.hold_id
-			AND (later.created_at, later.id) > (r.created_at, r.id))
+		AND `+latestOfHold+`
 		ORDER BY id`, FormatTime(polledAt))
 }
 
@@ -562,7 +566,10 @@ func (q *queries) deploymentCalls(ctx context.Context, tail string, args ...any)
 
 // PruneDeployments deletes the calls made before cutoff, the requests that
 // ended before it and the request ids drawn before it, and returns how many
-// rows went. An open request is never deleted. An id row has no time of its
+// rows went. An open request is never deleted, and neither is the latest request
+// of a hold that has not ended, however old: a hold is released from it when
+// its setup is gone (DEP-19). Once a later request exists or the hold has
+// ended, it goes like any other. An id row has no time of its
 // own; ids only grow, so every id up to the highest one seen on a call or a
 // request from before cutoff is older than cutoff too.
 func (q *queries) PruneDeployments(ctx context.Context, cutoff time.Time) (int64, error) {
@@ -574,7 +581,8 @@ func (q *queries) PruneDeployments(ctx context.Context, cutoff time.Time) (int64
 				SELECT request_id AS id FROM deployment_calls WHERE at < ?1
 				UNION ALL SELECT id FROM deployment_requests WHERE created_at < ?1))`,
 			`DELETE FROM deployment_calls WHERE at < ?1`,
-			`DELETE FROM deployment_requests WHERE ended_at < ?1`,
+			`DELETE FROM deployment_requests AS r WHERE ended_at < ?1
+				AND NOT (hold_id IN (SELECT id FROM holds WHERE released_at IS NULL) AND ` + latestOfHold + `)`,
 		} {
 			res, err := q.db.ExecContext(ctx, stmt, at)
 			if err != nil {

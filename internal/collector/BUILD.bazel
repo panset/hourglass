@@ -10,6 +10,7 @@ go_library(
     importpath = "github.com/panset/hourglass/internal/collector",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/deployform",
         "//internal/ledger",
         "//internal/metering",
         "//internal/rules",
@@ -26,6 +27,7 @@ go_test(
         "cache_led2_test.go",
         "collector_test.go",
         "compact_led10_test.go",
+        "deployment_test.go",
         "pending_test.go",
         "transfer_test.go",
         "upgrade_v110_replay_test.go",

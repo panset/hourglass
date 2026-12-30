@@ -352,6 +352,16 @@ func (a *API) listMyHolds(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
+	access, err := a.d.Deployments.AccessOf(ctx, u.ID)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
+	for i := range views {
+		if views[i].Active {
+			views[i].holdAutomationJSON = holdAutomationOf(access, views[i].ID)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"holds": views})
 }
 
@@ -883,6 +893,9 @@ type setupJSON struct {
 	CostPerHour      costJSON          `json:"cost_per_hour_tokens"`
 	Details          any               `json:"details"`
 	Admin            *setupAdminJSON   `json:"admin"`
+	// Automation is what the caller may do with automated deployment here;
+	// absent when nothing applies (DEP-1).
+	Automation *setupAutomationJSON `json:"automation,omitempty"`
 }
 
 type labelValueJSON struct {
@@ -977,6 +990,11 @@ func (a *API) listSetups(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, err)
 		return
 	}
+	access, err := a.d.Deployments.AccessOf(ctx, u.ID)
+	if err != nil {
+		a.writeError(w, r, err)
+		return
+	}
 	keys := l.set.DisplayLabelKeys
 	if keys == nil {
 		keys = []string{}
@@ -1028,8 +1046,13 @@ func (a *API) listSetups(w http.ResponseWriter, r *http.Request) {
 				}
 				v.Holder.TransferOffered = *h.TransferTo == u.ID
 			}
+			if h.UserID == u.ID {
+				v.Automation = ownHoldAutomation(access, h, s)
+			}
 		case !s.Enabled:
 			v.State = "disabled"
+		case access.CanAcquireAndDeploy(s):
+			v.Automation = &setupAutomationJSON{CanAcquireAndDeploy: true}
 		}
 		if isAdmin {
 			adm := &setupAdminJSON{Enabled: s.Enabled, MatchedRule: nullIfEmpty(res.RuleSelector),

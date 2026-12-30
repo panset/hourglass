@@ -61,8 +61,8 @@ func TestAPI_RouteTableIsConsistent(t *testing.T) {
 		}
 		seen[k], ops[r.OperationID] = true, true
 	}
-	if len(Routes()) != 74 {
-		t.Errorf("routes = %d, want the 74 operations of api/openapi.yaml", len(Routes()))
+	if len(Routes()) != 75 {
+		t.Errorf("routes = %d, want the 75 operations of api/openapi.yaml", len(Routes()))
 	}
 	// Every non-auth operation has a handler, and the handler map has nothing extra.
 	hs := (&API{}).handlers()

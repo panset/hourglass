@@ -819,3 +819,52 @@ func TestDEP10_AnAcceptedRequestIsStoredWhenTheBrowserHasGone(t *testing.T) {
 	wantList(t, "requests", e.requests(), "1 due")
 	wantList(t, "cancelled events", e.told())
 }
+
+// A browser that leaves during the call is no server error, and a failure to
+// store the request is one, whether or not the browser is still there. Neither
+// line holds the secret answer.
+func TestDEP10_ABrowserThatLeavesIsNotLoggedAsAnError(t *testing.T) {
+	const secret = "Zq7Wx4KvTb6Yc2Hd"
+	leave := func(e *depEnv, meanwhile func()) string {
+		gate := make(chan struct{})
+		e.receiver.SetCallGate(gate)
+		open := sync.OnceFunc(func() { close(gate) })
+		ctx, disconnect := context.WithCancel(uBg)
+		defer disconnect()
+		body := e.deploy(mods{"answers": mods{"channel": mods{"choice": "stable"}, "build": mods{"text": "4711"}, "access_code": mods{"secret": secret}}})
+		req := httptest.NewRequest("POST", e.submitPath(), strings.NewReader(body)).WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Cookie", auth.SessionCookie+"="+e.alice.cookie)
+		req.Header.Set(auth.CSRFHeader, e.alice.csrf)
+		before := len(e.logs.String())
+		done := make(chan struct{})
+		go func() { defer close(done); e.backend.h.ServeHTTP(httptest.NewRecorder(), req) }()
+		defer func() { open(); <-done }() // also when waitCalls fails the test
+		e.waitCalls(1)
+		meanwhile()
+		disconnect()
+		open()
+		<-done
+		logged := e.logs.String()[before:]
+		if strings.Contains(logged, secret) {
+			t.Errorf("the secret is in the log: %s", logged)
+		}
+		return logged
+	}
+
+	e := newDepEnv(t)
+	logged := leave(e, func() {})
+	wantList(t, "requests", e.requests(), "1 due")
+	if strings.Contains(logged, `"level":"ERROR"`) || !strings.Contains(logged, `"level":"INFO","msg":"client went away"`) {
+		t.Errorf("the browser left, and the log has: %s", logged)
+	}
+
+	e = newDepEnv(t)
+	logged = leave(e, func() {
+		e.exec(`CREATE TRIGGER broken BEFORE INSERT ON deployment_requests BEGIN SELECT RAISE(ABORT, 'broken store'); END`)
+	})
+	wantList(t, "requests", e.requests())
+	if !strings.Contains(logged, `"level":"ERROR","msg":"request failed"`) || !strings.Contains(logged, "broken store") {
+		t.Errorf("the store failed, and the log has: %s", logged)
+	}
+}

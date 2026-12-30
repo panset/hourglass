@@ -296,7 +296,7 @@ var probeOps = map[string]bool{
 	"createTeamTakeback": true, "setUserManager": true, "listAdminTeams": true, "listAdminTeamLedger": true,
 	"addTeamMembers": true, "setTeamMonthlyTokens": true,
 	"getAutomationForm": true, "replaceAutomationForm": true, "sendTestRequest": true,
-	"getAutomation": true, "setAutomationMode": true, "addAutomationTester": true, "removeAutomationTester": true,
+	"getAutomation": true, "setAutomationMode": true, "addAutomationTester": true, "removeAutomationTester": true, "listAutomationRequests": true,
 	"getDeploymentForm": true, "createDeploymentRequest": true, "getDeploymentRequest": true, "cancelDeploymentRequest": true,
 	"listOpenDeploymentRequests": true, "reportDeploymentStatus": true,
 }
@@ -420,6 +420,9 @@ func (f *permFix) probe(op string, a permActor, mode probeMode) permProbe {
 			f.t.Fatal(err)
 		}
 		return permProbe{method: "DELETE", path: "/api/v1/admin/automation/testers/" + id(u.ID)}
+	case "listAutomationRequests": // the victim has an open one
+		f.newDeploymentRequest(f.victim.user.ID)
+		return permProbe{method: "GET", path: "/api/v1/admin/automation/requests"}
 	case "getAutomationForm":
 		return permProbe{method: "GET", path: "/api/v1/admin/automation/form"}
 	case "replaceAutomationForm":
@@ -905,6 +908,8 @@ var permExtraCover = map[string]string{
 	"setAutomationMode":      "TestDEP27_OnlyAnAdminReadsOrChangesTheSetup and the exhaustive test",
 	"addAutomationTester":    "TestDEP27_OnlyAnAdminReadsOrChangesTheSetup and the exhaustive test",
 	"removeAutomationTester": "TestDEP27_OnlyAnAdminReadsOrChangesTheSetup and the exhaustive test",
+	// Everyone's requests (DEP-16).
+	"listAutomationRequests": "TestDEP23_EveryNewRouteForEveryPrincipalInEveryMode and the exhaustive test",
 	// A holder's requests (DEP-6, DEP-12, DEP-14).
 	"getDeploymentForm":       "TestDEP2_FormChangedIsItsOwnRefusal and the exhaustive test",
 	"createDeploymentRequest": "TestDEP6_OnlyTheHolderCanAsk and the exhaustive test",

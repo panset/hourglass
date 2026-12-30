@@ -116,6 +116,7 @@ var routes = []Route{
 	{"GET", "/api/v1/admin/automation/form", AccessAdmin, "getAutomationForm", ""},
 	{"PUT", "/api/v1/admin/automation/form", AccessAdmin, "replaceAutomationForm", ""},
 	{"POST", "/api/v1/admin/automation/test-request", AccessAdmin, "sendTestRequest", ""},
+	{"GET", "/api/v1/admin/automation/requests", AccessAdmin, "listAutomationRequests", ""},
 	// Integration routes: a service token with the scope, nothing else (SVC-1 to SVC-3).
 	{"PUT", "/api/v1/integration/pressure", AccessService, "reportPressure", auth.ScopePressureWrite},
 	{"PUT", "/api/v1/integration/deployments", AccessService, "reportDeployments", auth.ScopeDeploymentsWrite},

@@ -270,6 +270,7 @@ func (a *API) handlers() map[string]http.HandlerFunc {
 		"getAutomationForm":      a.getAutomationForm,
 		"replaceAutomationForm":  a.replaceAutomationForm,
 		"sendTestRequest":        a.sendTestRequest,
+		"listAutomationRequests": a.listAutomationRequests,
 		// handlers_deployments.go
 		"getDeploymentForm":       a.getDeploymentForm,
 		"createDeploymentRequest": a.createDeploymentRequest,

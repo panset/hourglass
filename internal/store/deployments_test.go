@@ -535,3 +535,115 @@ func TestDeploymentCallsAndPrune(t *testing.T) {
 		t.Errorf("the next id is %d, want %d", id, recent+1)
 	}
 }
+
+// "The latest request of a hold" is the one stored last, and the id decides
+// only between two stored at the same time. An id is drawn before the
+// integration service is asked, so a slow submit can be stored after a quicker
+// one that has the higher id. Every query that asks for the latest must agree.
+func TestDEP19_LatestIsByTimeOfStoringThenID(t *testing.T) {
+	late := t0.Add(time.Minute)
+	for _, c := range []struct {
+		name          string
+		first, second time.Time // when the lower and the higher id were stored
+		latestIsFirst bool
+	}{
+		{"the higher id stored later", t0, late, false},
+		{"the lower id stored later", late, t0, true},
+		{"both at once", t0, t0, false},
+	} {
+		for _, option := range []bool{true, false} { // of the latest; the other has the opposite
+			t.Run(fmt.Sprintf("%s/release %v", c.name, option), func(t *testing.T) {
+				e := newDeploymentEnv(t)
+				store := func(at time.Time, release bool) DeploymentRequest {
+					d := e.request(at)
+					d.Action, d.ReleaseWhenDeleted = DeploymentUndeploy, release
+					return d
+				}
+				latest := store(c.first, option == c.latestIsFirst)
+				other := store(c.second, option != c.latestIsFirst)
+				if !c.latestIsFirst {
+					latest, other = other, latest
+				}
+				for _, d := range []DeploymentRequest{latest, other} { // the order of inserting does not matter
+					e.insert(d)
+					e.report(d.ID, DeploymentSucceeded, late)
+				}
+				if got := must(e.LatestDeploymentRequest(ctx, e.hold.ID)).ID; got != latest.ID {
+					t.Errorf("LatestDeploymentRequest: %d, want %d", got, latest.ID)
+				}
+				if got := must(e.LatestDeploymentRequestsOfUser(ctx, e.user.ID))[e.hold.ID].ID; got != latest.ID {
+					t.Errorf("LatestDeploymentRequestsOfUser: %d, want %d", got, latest.ID)
+				}
+				var release []int64
+				if option {
+					release = []int64{e.hold.ID}
+				}
+				if got := must(e.HoldsToReleaseAfterUndeploy(ctx)); !reflect.DeepEqual(got, release) {
+					t.Errorf("HoldsToReleaseAfterUndeploy: %v, want %v", got, release)
+				}
+				if got := requestIDs(must(e.DeploymentRequestsToConfirm(ctx, late.Add(time.Minute)))); !reflect.DeepEqual(got, []int64{latest.ID}) {
+					t.Errorf("DeploymentRequestsToConfirm: %v, want %d", got, latest.ID)
+				}
+				must(e.PruneDeployments(ctx, late.Add(time.Hour)))
+				if got := e.storedIDs(); !reflect.DeepEqual(got, []int64{latest.ID}) {
+					t.Errorf("PruneDeployments kept %v, want %d", got, latest.ID)
+				}
+			})
+		}
+	}
+}
+
+func (e *deploymentEnv) storedIDs() []int64 {
+	return must(collect(ctx, e.db, scanID, `SELECT id FROM deployment_requests ORDER BY id`))
+}
+
+// Answer 9: an ended request goes 90 days after its end, except the latest one
+// of a hold that has not ended. Its call and id rows go as usual.
+func TestDEP19_PruneKeepsTheLatestRequestOfAnActiveHold(t *testing.T) {
+	const keep = 90 * 24 * time.Hour
+	for _, end := range []string{DeploymentSucceeded, DeploymentFailed, DeploymentCancelled} {
+		t.Run(end, func(t *testing.T) {
+			e := newDeploymentEnv(t)
+			now := t0
+			run := func() int64 { // a request that ends now, with its call
+				d := e.insert(e.request(now))
+				must(e.InsertDeploymentCall(ctx, DeploymentCall{At: now, Kind: DeploymentCallSubmit, Action: DeploymentDeploy,
+					RequestID: &d.ID, Outcome: DeploymentCallAccepted}))
+				if end == DeploymentCancelled {
+					must(e.CancelDeploymentRequest(ctx, d.ID, []string{DeploymentDue}, DeploymentEndHolder, nil, "", now))
+				} else {
+					e.report(d.ID, end, now)
+				}
+				return d.ID
+			}
+			kept := func(what string, want ...int64) {
+				t.Helper()
+				must(e.PruneDeployments(ctx, now.Add(-keep)))
+				if got := e.storedIDs(); !reflect.DeepEqual(got, want) {
+					t.Errorf("%s: requests %v, want %v", what, got, want)
+				}
+			}
+			run()
+			now = now.Add(time.Hour)
+			second := run()
+			now = now.Add(keep + time.Hour)
+			kept("two old requests of an active hold", second)
+			if n := len(must(e.ListDeploymentCalls(ctx, 10))); n != 0 {
+				t.Errorf("%d call rows left", n)
+			}
+			if ids := must(collect(ctx, e.db, scanID, `SELECT id FROM deployment_request_ids`)); len(ids) != 0 {
+				t.Errorf("id rows left: %v", ids)
+			}
+			must(e.SetReleaseRequested(ctx, e.hold.ID, now))
+			kept("pending release is still active", second)
+
+			third := e.insert(e.request(now))
+			kept("a later request, still open", third.ID)
+			e.report(third.ID, DeploymentFailed, now)
+			must(0, e.ReleaseHold(ctx, e.hold.ID, &e.user.ID, "", now))
+			kept("the hold ended, its request is young", third.ID)
+			now = now.Add(keep + time.Hour)
+			kept("the hold ended")
+		})
+	}
+}

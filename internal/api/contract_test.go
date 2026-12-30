@@ -265,6 +265,7 @@ type contract struct {
 	router routers.Router
 	// per operationId: validated success (<400) and error (>=400) responses
 	ok, bad map[string]int
+	addrs   map[string]int // the client address callBearer gives each path
 }
 
 func newContract(t *testing.T) *contract {
@@ -274,7 +275,7 @@ func newContract(t *testing.T) *contract {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &contract{t: t, doc: doc, router: rt, ok: map[string]int{}, bad: map[string]int{}}
+	return &contract{t: t, doc: doc, router: rt, ok: map[string]int{}, bad: map[string]int{}, addrs: map[string]int{}}
 }
 
 // call sends one request to b. s may be nil; csrf sends the session's token.
@@ -345,6 +346,11 @@ func (c *contract) call(b *backend, validRequest bool, method, path string, s *s
 // validates the response like call.
 func (c *contract) callBearer(b *backend, method, path, token, body string) *httptest.ResponseRecorder {
 	c.t.Helper()
+	// The limit of failed attempts is per address, so each path has its own.
+	if c.addrs[path] == 0 {
+		c.addrs[path] = len(c.addrs) + 1
+	}
+	addr := fmt.Sprintf("10.0.%d.%d:1234", c.addrs[path]/256, c.addrs[path]%256)
 	newReq := func() *http.Request {
 		var rd io.Reader
 		if body != "" {
@@ -355,7 +361,7 @@ func (c *contract) callBearer(b *backend, method, path, token, body string) *htt
 			req.Header.Set("Content-Type", "application/json")
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
-		req.RemoteAddr = fmt.Sprintf("192.0.2.%d:1234", 1+len(path)%250) // the limit of failed attempts is per address
+		req.RemoteAddr = addr
 		return req
 	}
 	vreq := newReq()
@@ -1015,12 +1021,26 @@ func (w *world) deploymentRequests() {
 		w.status(w.c.call(e.backend, valid, method, path, s, true, body), status)
 	}
 	last := func() string { return requestPath(e.lastRequestID()) }
+	// What the lists say, in each shape: a free setup, no request, an open one,
+	// ended ones, and an open one while off.
+	e.setup("lab-02", true, nil)
+	lists := func() {
+		w.t.Helper()
+		call(200, true, "GET", "/api/v1/setups", &e.alice, "")
+		call(200, true, "GET", "/api/v1/me/holds", &e.alice, "")
+		call(200, true, "GET", "/api/v1/admin/automation/requests", &e.adminS, "")
+	}
+	lists()
 	call(200, true, "GET", "/api/v1/deployment-form", &e.alice, "")
 	call(409, true, "GET", "/api/v1/deployment-form", &e.adminS, "")
 	full := e.deploy(e.in(time.Hour), mods{"answers": mods{"channel": mods{"choice": "next"}, "replicas": mods{"choice": "3"},
 		"build": mods{"preset": "latest_passed"}, "access_code": mods{"secret": "x9"}, "keep_logs": mods{"checked": true}}})
 	call(201, true, "POST", e.submitPath(), &e.alice, full)
 	first := e.stored(1)
+	lists()
+	e.mode(settings.AutomationOff)
+	lists()
+	e.mode(settings.AutomationOn)
 	call(200, true, "GET", last(), &e.alice, "")
 	call(200, true, "GET", last(), &e.adminS, "")
 	call(404, true, "GET", last(), &bob, "")
@@ -1052,6 +1072,12 @@ func (w *world) deploymentRequests() {
 	call(400, true, "POST", last()+"/cancel", &e.adminS, "") // no reason
 	call(200, true, "POST", last()+"/cancel", &e.adminS, `{"reason":"The lab moves today."}`)
 	call(200, true, "GET", last(), &e.alice, "")
+	lists()
+	call(201, true, "POST", e.submitPath(), &e.alice, e.deploy())
+	w.status(w.c.callBearer(e.backend, "POST", statusPath(e.lastRequestID()), e.mintServiceAccount("finisher", deployments.ScopeRequestsWrite).token, `{"phase":"succeeded"}`), 200)
+	e.clk.Advance(5 * time.Minute)
+	e.poll("lab-03") // confirmed
+	lists()
 	w.status(w.c.call(e.backend, true, "GET", "/api/v1/admin/audit?action=deployment_request.admin_cancel", &e.adminS, false, ""), 200)
 }
 

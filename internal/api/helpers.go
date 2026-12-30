@@ -142,11 +142,16 @@ func milliFromTokens(t float64) (int64, error) {
 
 // writeError maps a service error to the API's error shape and status per
 // the OpenAPI error table; anything unrecognised is logged and answered as
-// 500 internal with a fixed message.
+// 500 internal with a fixed message. A request that failed only because its
+// client went away is no fault of the server, so it is not logged as an error.
 func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	code, msg, field, details := classify(err)
 	if code == apierr.Internal {
-		a.d.Logger.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
+			a.d.Logger.Info("client went away", "method", r.Method, "path", r.URL.Path)
+		} else {
+			a.d.Logger.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		}
 		msg = "internal error"
 	}
 	apierr.WriteDetails(w, apierr.Status(code), code, msg, field, details)
