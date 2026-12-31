@@ -94,7 +94,7 @@ The stack publishes 8080 (app), 8081 (Keycloak), 8990 (simulator control) and 80
 | `E2E_CLOCK_PORT` | 8091 | the clock control |
 | `E2E_RECEIVER_PORT` | 9100 | the integration webhook receiver (the config copy's webhook URL follows) |
 
-With none set nothing changes: the compose command is exactly the one above (`E2E_CONFIG_ONLY=1 e2e/run.sh bundled` prints the resolved config without starting anything). With one set, `run.sh` adds `e2e/compose.ports.<mode>.yaml` (replaces the published ports and the URLs, with `!override`, so Docker Compose 2.24 or later) and mounts a copy of the realm file written to `e2e/out/<mode>/` with the redirect URI rewritten; nothing under `deploy/` is edited. The specs read the same variables. Example while 8080 and 8081 are taken:
+With none set nothing changes: the compose command is exactly the one above (`E2E_CONFIG_ONLY=1 e2e/run.sh bundled` prints the resolved config without starting anything). With one set, `run.sh` adds `e2e/compose.ports.<mode>.yaml` (replaces the published ports and the URLs, with `!override`, so Docker Compose 2.24 or later) and mounts a copy of the realm file written to `e2e/out/<mode>/` with the redirect URI rewritten; nothing under `deploy/` is edited. The specs read the same variables. `e2e/integration-stack.sh` honours the five variables in the same way, with the same defaults; `e2e/integration-stack.sh config` prints its resolved config without starting anything. Example while 8080 and 8081 are taken:
 
     E2E_HTTP_PORT=28080 E2E_KEYCLOAK_PORT=28081 E2E_SIM_PORT=28990 E2E_CLOCK_PORT=28091 E2E_RECEIVER_PORT=29100 e2e/run.sh both
 

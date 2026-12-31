@@ -1,6 +1,6 @@
 # Requirements: automated deployment requests
 
-Status: requirements, settled with the owner and designed in [`deployment-requests.md`](deployment-requests.md); not built. Written 2026-12-29 against `main` at `5afd30c`. Owner-directed. Revised the same day: the assumptions were answered, and the criteria the design found contradictory or untestable were reworded. [Revisions](#revisions-of-2026-12-29) lists every change.
+Status: requirements, settled with the owner and designed in [`deployment-requests.md`](deployment-requests.md); built, and released in `v1.10.0`. Written 2026-12-29 against `main` at `5afd30c`. Owner-directed. Revised the same day: the assumptions were answered, and the criteria the design found contradictory or untestable were reworded. [Revisions](#revisions-of-2026-12-29) lists every change.
 
 This document is the input for the agent that designs the feature. It says what the owner asked for and how to tell that each ask is met. It does not choose a data model, route names, event names or a task order: those are the design's job. Where the owner has not decided something, the document assumed an answer; the owner has since settled each one under [Assumptions](#assumptions-settled-with-the-owner).
 

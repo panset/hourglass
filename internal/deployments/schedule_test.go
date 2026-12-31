@@ -100,8 +100,8 @@ func (e *loopEnv) passed() (ids []int64) {
 }
 
 func TestDEP13_ScheduledRequestBecomesDueAtItsTime(t *testing.T) {
-	if DueEvery > 10*time.Second {
-		t.Errorf("a request can be %v late", DueEvery)
+	if DueEvery > 5*time.Second {
+		t.Errorf("the loop looks every %v: no margin on the 10 seconds a request may be late", DueEvery)
 	}
 	e := newLoopEnv(t)
 	at := hourglasstest.DefaultTime.Add(time.Hour)

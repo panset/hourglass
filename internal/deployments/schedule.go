@@ -11,8 +11,9 @@ import (
 )
 
 // DueEvery is how often scheduled requests are looked at, in real time. A
-// request becomes due within this of its time (DEP-13).
-const DueEvery = 10 * time.Second
+// request must become due within 10 seconds of its time (DEP-13); half of that
+// leaves room for a slow pass and for the delivery.
+const DueEvery = 5 * time.Second
 
 // Run makes scheduled requests due when their time comes, until ctx ends. The
 // first pass is at once, for the requests whose time passed while Hourglass

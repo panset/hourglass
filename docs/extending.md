@@ -558,7 +558,7 @@ Each request is a `POST` with these headers:
 
 Any status outside 200 to 299, or a transport error, is a failed delivery. Redirects are not followed. For `hold.acquiring`, the first 200 bytes of the response body (with the secret redacted) become the veto message shown to the user, so a vetoing endpoint should return a short human-readable body. Transport errors are reduced to a class such as `timeout` or `connection failed` so the URL never leaks.
 
-**With `deployment_requests: true`** the hook also POSTs each deployment request to the same `url`, signed the same way, and waits for the decision. The decision is in the body of the answer, with any status from 200 to 299: `{"accepted": true}`, or `{"accepted": false, "message": "...", "fields": {"<field key>": "..."}}`. Other members are ignored. The rest is "not delivered": another status (`status`), and a body that is not JSON, has no `accepted` or is over 64 KiB (`invalid_reply`). The request holds the developer's secrets in the clear, so use an `https` URL. For the same reason, a failed delivery of a `deployment_request.*` event is recorded with the status code only, not with the response body. The [integration guide](integrating.md) is written for whoever builds the service that answers.
+**With `deployment_requests: true`** the hook also POSTs each deployment request to the same `url`, signed the same way, and waits for the decision. The decision is in the body of the answer, with any status from 200 to 299: `{"accepted": true}`, or `{"accepted": false, "message": "...", "fields": {"<field key>": "..."}}`. Other members are ignored. The rest is "not delivered": another status (`status`), and a body that is not JSON, has no `accepted` or is over 64 KiB (`invalid_reply`). The request holds the developer's secrets in the clear, so use an `https` URL. For the same reason, a failed delivery of a `deployment_request.*` event is recorded with the status code only, not with the response body. The [integration guide](integrating.md#carry-out-deployment-requests) is written for whoever builds the service that answers.
 
 To verify a signature, compute the HMAC over the raw bytes you received, before parsing:
 
@@ -637,7 +637,7 @@ type DeploymentAnswer struct {
 
 Admins see the reason and the status code on the Automation page. `Detail` is for your own tests: Hourglass never shows, stores or logs it.
 
-The receiver only takes the request. How the work goes is reported over the integration API, by a service account with the `deployment_requests:write` scope; see the [integration guide](integrating.md).
+The receiver only takes the request. How the work goes is reported over the integration API, by a service account with the `deployment_requests:write` scope; see the [integration guide](integrating.md#carry-out-deployment-requests).
 
 ## Test an extension
 

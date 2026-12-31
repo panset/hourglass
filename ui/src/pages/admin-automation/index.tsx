@@ -253,7 +253,7 @@ function TestItem({ status: s, onTest }: { status: AutomationStatus; onTest: () 
     <Item name="Test request" badge={badge} tone={tone} action={missing ? null : <Button onClick={onTest}>Send a test request</Button>}>
       {t ? (
         <>
-          <ZonedTime iso={t.at} />.{t.outcome === "refused" && t.message ? ` Automation: ${t.message}` : ""}
+          <ZonedTime iso={t.at} />.
           {why ? ` ${why.text} ${why.advice}` : ""}
           {t.outcome === "accepted" && s.form.updated_at && Date.parse(t.at) < Date.parse(s.form.updated_at)
             ? " The form was changed after that. Send another."

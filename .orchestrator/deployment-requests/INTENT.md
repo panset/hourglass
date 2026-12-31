@@ -149,3 +149,35 @@ Read as: after the plan's last task, start a local Hourglass built from this bra
 sample data and an automation receiver that answers, so the owner can try deployment requests in a
 browser. It runs on ports other than 8080 and 8081, which are the owner's standing instance, and is
 left running. It is not pushed or released.
+
+## Phase C: fixes, instructions for a customer's AI agent, merge and release (added 2026-12-31)
+
+The owner's message after the final report of phase B, word for word, except that the name the owner
+gave for a customer's service is left out (the repository is public):
+
+```text
+I accept your recommendations.
+
+After development and tests are complete, please merge to main (remote)
+Write instructions for customers AI agent so they can integrate their automation([the customer's
+service, name left out]) with their deploy/undeploy logic. Commit these to main (remote)
+Publish new images on github.
+```
+
+What "your recommendations" were (the final report of 2026-12-31, "Waiting on your word"):
+
+1. No "Automation:" prefix in the admin's request table; amend the UX document instead.
+2. The due loop runs every 5 seconds, not 10 (a design change; this is the owner's yes).
+3. The busy-timeout fix for the older start tests (test-only).
+4. `e2e/integration-stack.sh` honours the port variables.
+5. The small follow-ups of the documentation check: three wording gaps in the guide, links that land on
+   the new section, a dead branch in the admin page, a validation message that shows a Go type name.
+
+Read by the orchestrator: this is the owner's go-ahead to push `main` to the remote and to push a
+release tag, which is what publishes the images (`.github/workflows/release.yml`). The version is
+`v1.10.0` (main is `v1.9.0`; a feature with a migration has been a minor version each time). The
+feature branch itself is not pushed, and no pull request is opened: the owner said merge.
+
+Done means (phase C): the fixes and the instructions verified by a fresh agent on Fable; merged to
+`main` and pushed; `v1.10.0` tagged and pushed; the three images present on ghcr.io for both
+architectures; the owner told what was pushed.

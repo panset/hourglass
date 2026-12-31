@@ -247,7 +247,7 @@ A developer can ask, from the Setups page, for a setup they hold to be deployed 
          deployment_requests: true
    ```
 
-   Only one hook may have the key; two stop the start. Use an `https` URL whose certificate the Hourglass host trusts: the call carries whatever the developer typed, passwords included. The service has 30 seconds to answer, and that limit cannot be changed. What the service must do is in the [integration guide](integrating.md).
+   Only one hook may have the key; two stop the start. Use an `https` URL whose certificate the Hourglass host trusts: the call carries whatever the developer typed, passwords included. The service has 30 seconds to answer, and that limit cannot be changed. What the service must do is in the [integration guide](integrating.md#carry-out-deployment-requests).
 2. **The form.** Admin, Automation, "Deployment form": the fields a developer fills in for a deploy. An undeploy has no form.
 3. **The service account.** Give the service's account the scopes `deployment_requests:read` (read the open requests) and `deployment_requests:write` (report how a request is going). No existing account has them.
 4. **A test request.** "Send a test request" sends your answers to the service, marked as a test, and shows its decision. It works while the feature is off and stores no request.
@@ -815,9 +815,9 @@ This release adds one migration, `0009`, and the Manager role: managers have a t
 - **Added response fields and values. Nothing is removed or renamed.** `user.roles` can contain `manager`; the ledger entry types `assignment` and `takeback` appear in `GET /api/v1/me/ledger`; `GET /api/v1/me`, `GET /api/v1/admin/users` and `GET /api/v1/admin/settings` gain fields; nine routes are new. Clients and webhook consumers must tolerate a role value or entry type they do not know. See [Integrating](integrating.md).
 - **`period.closed` counts people with rows.** Its `users` count is the number of people for whom the rollover wrote a row. With no manager-only users the count is what it was.
 
-### Upgrading to automated deployment requests (migration 0012)
+### Upgrading to v1.10.0 (automated deployment requests; migration 0012)
 
-This release adds one migration, `0012`, and [automated deployment requests](#automated-deployment-requests). The feature is **off after the upgrade** and stays off until an admin turns it on. No configuration change is needed, and until then users see nothing new.
+Going from v1.9.0 to v1.10.0 adds one migration, `0012`, and [automated deployment requests](#automated-deployment-requests). The feature is **off after the upgrade** and stays off until an admin turns it on. No configuration change is needed, and until then users see nothing new.
 
 - **Back up first, and keep the backup.** There is no down migration. See [Backup and restore](#backup-and-restore).
 - **The migration only adds.** `0012` creates five empty tables (`deployment_form`, `deployment_request_ids`, `deployment_testers`, `deployment_requests`, `deployment_calls`) and two indexes. No existing table or row is changed or copied, so it does not grow with your data. It runs in one transaction: if the first start fails in it, the database is still at version 11 and the old binary starts on it.

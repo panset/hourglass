@@ -51,6 +51,10 @@ requirements and the design are being changed to match at exactly those points.
 
 - D147: a refusal's text is not kept in the call log, so the checklist and the latest calls show "Refused" only; the admin who sends a test request still sees the text in the dialog (9.3, 9.6, 10.6).
 
+### Changes after the owner's answers of 2026-12-31 (25)
+
+- The admin's request table shows the service's message without "Automation:" before it, as built (1, 9.5).
+
 ### Changes after the review
 
 | Finding | What changed | Where |
@@ -103,9 +107,9 @@ time**, so a request in July made in December reads PDT. This needs one new form
 UTC value stays in the tooltip, as `Time` does. Durations use `formatDuration`: "in 13 h 20 m",
 "1 min ago".
 
-In banners and tables, text written by automation is introduced as such: `Automation: {message}`. On the Setups
-row it stands bare under its phase line, and in the details beside "From automation". It is plain text, never a
-link or markup.
+In banners, text written by automation is introduced as such: `Automation: {message}`. In the admin's request
+table (9.5) it stands bare under the status badge, on the Setups row under its phase line, and in the details
+beside "From automation". It is plain text, never a link or markup.
 
 ---
 

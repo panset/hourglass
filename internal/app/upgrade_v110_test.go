@@ -51,7 +51,7 @@ type tableDump struct {
 
 func dumpTables(t *testing.T, path string, only map[string][]string) tableDump {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	db, err := sql.Open("sqlite", "file:"+path+readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func dumpTables(t *testing.T, path string, only map[string][]string) tableDump {
 // how many rows hold a value.
 func nonNullInNewColumns(t *testing.T, path, table string, newCols []string) map[string]int {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	db, err := sql.Open("sqlite", "file:"+path+readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func copyV110Database(t *testing.T) (cfg, db string, f v110Numbers, before table
 		t.Fatal(err)
 	}
 	before = dumpTables(t, db, nil)
-	rawDB, err := sql.Open("sqlite", "file:"+db+"?mode=ro")
+	rawDB, err := sql.Open("sqlite", "file:"+db+readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func copyV110Database(t *testing.T) (cfg, db string, f v110Numbers, before table
 // firstNewSampleID is the id from which a usage sample is new (0: all null).
 func checkMigratedShape(t *testing.T, db string, before tableDump, oldSamples int) {
 	t.Helper()
-	mig, err := sql.Open("sqlite", "file:"+db+"?mode=ro")
+	mig, err := sql.Open("sqlite", "file:"+db+readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func waitForFirstPoll(t *testing.T, db string, runsBefore int) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		h, err := sql.Open("sqlite", "file:"+db+"?mode=ro")
+		h, err := sql.Open("sqlite", "file:"+db+readOnly)
 		if err != nil {
 			t.Fatal(err)
 		}

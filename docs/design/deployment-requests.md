@@ -1,6 +1,6 @@
 # Design: automated deployment requests
 
-Status: designed, not built. Written 2026-12-29 against `main` at `5afd30c` (release `v1.9.0`, schema version 11). Owner-directed.
+Status: built, and released in `v1.10.0`. Written 2026-12-29 against `main` at `5afd30c` (release `v1.9.0`, schema version 11). Owner-directed.
 
 This document is the brief for the agents that build, test and document the work with the `/orchestrate` skill; the task plan is `.orchestrator/deployment-requests/PLAN.md`. The contract for what to build is [`deployment-requests-requirements.md`](deployment-requests-requirements.md): requirements DEP-1 to DEP-30 with pass criteria. This document says how. Where it leaves a detail open, choose the simplest option that meets the pass criteria and record it in `docs/decisions.md`. If something would contradict this document or an owner decision, stop and ask the owner.
 
@@ -127,7 +127,7 @@ The checks run in this order, so the service is never called for a request Hourg
 ### A3. Now, or at a set time (DEP-9, DEP-13)
 
 - `run_at` is RFC 3339 in UTC, or absent for now. A request for now is stored as `due` with `due_at` set to the time of acceptance. A request with a time is stored as `scheduled`.
-- A loop in the new `internal/deployments` service wakes every 10 seconds of real time, reads the product clock and moves every `scheduled` request whose `run_at` has passed to `due`, sets `due_at` to `run_at`, and queues `deployment_request.due` inside the same transaction, as `hold.releasing` is queued today, so that a cancel which commits later is never queued ahead of it. It runs once at startup before waiting, so a request whose time passed while Hourglass was down becomes due at the start. The schedule is rows in the database; nothing is held in memory.
+- A loop in the new `internal/deployments` service wakes every 5 seconds of real time, reads the product clock and moves every `scheduled` request whose `run_at` has passed to `due`, sets `due_at` to `run_at`, and queues `deployment_request.due` inside the same transaction, as `hold.releasing` is queued today, so that a cancel which commits later is never queued ahead of it. It runs once at startup before waiting, so a request whose time passed while Hourglass was down becomes due at the start. The schedule is rows in the database; nothing is held in memory.
 - The loop stops at shutdown before the event dispatcher and the store close.
 - The loop moves a request whatever the setting says, so a request made before the setting moved back still runs to an end (DEP-1).
 - Hourglass does not look at the setup when a request becomes due. A scheduled deploy for a setup the developer has meanwhile deployed by hand is the service's to fail.

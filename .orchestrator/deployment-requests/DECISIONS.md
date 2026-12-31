@@ -731,3 +731,75 @@ transfer. The orchestrator checked once that the address answers 200, that every
 none; it changes nothing in the repository). `machine-before.txt` and `machine-after.txt` in the task
 folder hold the owner's container names and are never to be committed. Final report sent to the owner
 with the open questions; no push, tag or pull request.
+
+## 2026-12-31: phase C opened by the owner
+
+The owner accepted the five recommendations of the final report and asked for three things: merge to
+`main` on the remote once development and tests are complete; instructions for a customer's AI agent to
+connect their automation's deploy and undeploy logic, committed to `main`; new images published. Copied
+into INTENT.md ("Phase C"), with the customer's service name left out. Decided by the orchestrator:
+- Tasks 25 (fixes, opus) and 26 (the instructions, opus) run side by side; 26 starts no stack and runs
+  no build, because 25 uses bazel and the e2e ports. 27 (fable, fresh) verifies both. 28 is the release.
+- Version `v1.10.0`: main is `v1.9.0`, and each feature with a migration has been a minor version.
+- The merge is a merge commit on `main` (as the earlier feature merges are), pushed directly; no pull
+  request, since the owner said merge. The feature branch is not pushed.
+- The canvas link: it is already on `main` in `docs/SPEC.md` and `docs/ui-notes.md`, so the push
+  publishes nothing new about it. Left as it is.
+- The DEP-28 wording stays; D148 records how it is read. The requirements change only in their status
+  header (the feature is built).
+- The validation text changes only if no recorded v1.9.0 response and no existing test pins it;
+  otherwise it stays (cosmetic, and DEP-24 comes first).
+- The owner's tryout server keeps running the build of `2467149`; it is not rebuilt unless asked.
+
+## 2026-12-31: task 26 done (awaits 27)
+
+`docs/integrating-with-an-ai-agent.md` written (opus): nine sections, standing alone; sections 3 and 6
+traced statement by statement to code or a recorded run; the agent read it once as its reader and closed
+12 places where it would have guessed, 23's three among them. One link line each in
+`docs/integrating.md` and `README.md`. Nothing was run on a stack; its RESULT.md lists six things that
+need one (the 13-row end-to-end table, the 401 case, the restart cases) and separates its own advice
+from Hourglass behaviour. For the release order: the document says `v1.10.0` or later and links to
+GitHub `main`, so both are true only after the push and the tag. 27 starts when 25 has reported.
+
+## 2026-12-31: task 25 done (awaits 27); D161 to D164 recorded; verification 27 started
+
+Task 25 (opus): items A to I all done. The due loop runs every 5 s (two tests red at 10); the start
+tests' reads have a busy timeout (0 "database is locked" in 1200 runs of each `internal/app` upgrade
+test, 11 on the committed tree); `e2e/integration-stack.sh` honours the port variables (shown from the
+rendered configuration only); the guide's three wording gaps, the links, the dead branch, the UX rule,
+the status lines and the `v1.10.0` upgrade entry. `./ci.sh` exit 0, Go 1021 tests (one new), UI 897,
+`e2e/run.sh integration` 36 of 36 on the alternative ports. Five assertions edited, all in tests written
+in this job. The validation text changed (item H): no recorded v1.9.0 response and no older test held
+the old one. Left alone, for the final report: `ui/src/pages/admin-automation/wording.ts:39` holds the
+twin of the dead branch (pinned by a test of this job); a member of the wrong type still shows a Go
+type name; `docs/deploying.md` still lacks entries for v1.8.0 and v1.9.0; the documents say "released
+in v1.10.0", true once the tag is pushed.
+Recorded in `docs/decisions.md` by the orchestrator: D161 (the owner's answers; the version taken out of
+it), D162 and D163 (REVIEW, agent), D164 (the release number is the orchestrator's; the document for a
+customer's AI agent). Verification 27 (fable, fresh) started; the names it must search for were given in
+its message only and are written to no file.
+
+## 2026-12-31: verification 27 passed; release 28 started
+
+Verification 27 (fable, fresh): **26 pass, 25 pass, ready to release: yes.** From the new document alone
+it connected a stand-in automation to a real stack on the alternative ports and carried 16 cases and 58
+probe answers through, all as the document says; 21 typed secrets in no log. Run by it: `./ci.sh` exit
+0 (43 of 43); `go test -count=1 ./...` 1021 tests; UI 897; bazel uncached 43 of 43; `e2e/run.sh both`
+56 of 56; `e2e/run.sh integration` 36 of 36. Breaks red and restored: the loop at 10 s and at 30 s (two
+tests), the busy timeout removed (3 of 1200 runs locked, 0 with it), one port variable ignored. Sweep of
+276 files and the added lines of the nine commits: 0 hits for the names, 0 tokens or keys. The upgrade
+note holds against the released v1.9.0 image; the release workflow needs only the tag.
+Seven findings, none blocking, none fixed before the release (each is a sentence in a document or
+older behaviour; they go to the owner as a follow-up): (1) the trial stack's sign-in, secret and test
+users are in neither document; (2) the document does not warn that a webhook without `types` also gets
+`hold.acquiring`, where an answer outside 2xx refuses the acquire (its own example lists `types`
+without it, so an agent following it builds nothing wrong); (3) `docs/design/deployment-requests.md:57`
+still says migration 0012 "is not released"; (4) the stack script reuses old test images after a pull;
+(5) one write in a start test has no busy timeout; (6) the twin of the dead branch and the Go type name
+for a wrongly typed member remain; (7) for the owner, not part of this push: a singular spelling of the
+service's name is already on public `main` in 10 files of earlier jobs.
+Not verified by 27: the pages in a browser during its own walk (the D steps cover them); several cases
+by code only; `https` for the receiver; the images before the tag.
+Decided by the orchestrator: release now, as the owner asked and the verifier found ready. Commit the
+work of 25, 26, 27 by path; the owner's secret check on the whole branch; merge commit on `main`; push
+`main`; tag and push `v1.10.0`; confirm the images. The four `machine-*.txt` files are never staged.

@@ -538,7 +538,7 @@ func (w *v161World) balance(t *testing.T, who string) int64 {
 // rawDB opens the test's database file next to the store (read: query only).
 func (w *v161World) rawDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+w.dbPath+"?mode=ro")
+	db, err := sql.Open("sqlite", "file:"+w.dbPath+"?mode=ro&_pragma=busy_timeout(10000)")
 	if err != nil {
 		t.Fatal(err)
 	}

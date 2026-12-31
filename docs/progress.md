@@ -228,7 +228,7 @@ Checked so far: independent verification (tasks 16, 20, 22, 36 and 38) found no 
 - A manager's projected run-out in the dummy organization shows "not this month" until the holds have burned for about an hour (inference).
 - `docs/SPEC.md` and the spec's source still lack the manager requirements and table rows; D115 lists the edits they need.
 
-## Automated deployment requests (owner-directed, 2026-12-31; not released)
+## Automated deployment requests (owner-directed, 2026-12-31; release v1.10.0)
 
 Built on the branch `feat/deployment-requests`, cut after release `v1.9.0`, to [design/deployment-requests.md](design/deployment-requests.md) and [its requirements](design/deployment-requests-requirements.md) (DEP-1 to DEP-30; decisions from D124 on). The task record is under `.orchestrator/deployment-requests/`. When this entry was written nothing was merged or tagged. `docs/SPEC.md` is not edited; D136 and D140 list the edits its source needs.
 
@@ -262,10 +262,10 @@ Checked on 2026-12-30 by an agent that did not write the code, before the docume
 - No real integration service has used it: every run had a scripted one.
 - Chromium only. Firefox, Safari and a screen reader were not tried.
 - Not in the browser scenario, but in unit tests and checked by hand: split mode, Change, Cancel, a failed and an overdue request, and Transfer.
-- The schedule is looked at every 10 seconds, so a request can become due up to 10 seconds, plus the time of one pass, after its set time.
+- The schedule is looked at every 5 seconds, so a request can become due up to 5 seconds, plus the time of one pass, after its set time. The requirement allows 10.
 - After a success nobody can ask for a deploy or undeploy of that setup until the next successful poll, and a request that ends while the feature is off is not shown to its holder. Both are in the known limits of `docs/deploying.md`.
 - The events sent with the feature off were not compared with those of `v1.9.0`.
-- `TestUPG4_ApplicationStartsOnV161DatabaseMigratesAndRestartsClean` failed with "database is locked" in 3 of 1350 runs under load, and in 1 of 1350 on `main`: the test's own read has no busy timeout. UI tests can time out when several suites run at once.
+- `TestUPG4_ApplicationStartsOnV161DatabaseMigratesAndRestartsClean` failed with "database is locked" in 3 of 1350 runs under load, and in 1 of 1350 on `main`: the test's own read had no busy timeout. It has one since 2026-12-31. UI tests can time out when several suites run at once.
 
 ## Milestones
 

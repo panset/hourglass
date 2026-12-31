@@ -105,11 +105,6 @@ type v190State struct {
 
 func readV190State(t *testing.T, db string) v190State {
 	t.Helper()
-	// The last connection of a stopped Run can still be closing, which locks the
-	// file; see TestDEP30_FailedMigration0012LeavesTheDatabaseAsItWas. The helpers
-	// below append "?mode=ro" to the path and set no busy timeout, so the path
-	// brings one, and "unused" takes in what they append.
-	db += "?mode=ro&_pragma=busy_timeout(10000)&unused="
 	return v190State{schemaVersion(t, db), masterSQL(t, db), dumpTables(t, db, nil), sqliteSequences(t, db)}
 }
 
@@ -309,7 +304,7 @@ func checkV190ReadsBack(t *testing.T, what, db string, doc v190Doc) {
 
 func checkSound(t *testing.T, what, db string) {
 	t.Helper()
-	h, err := sql.Open("sqlite", "file:"+db+"?mode=ro")
+	h, err := sql.Open("sqlite", "file:"+db+readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +378,7 @@ func TestDEP30_FailedMigration0012LeavesTheDatabaseAsItWas(t *testing.T) {
 	// locks the file while that close folds the write-ahead log into it. The busy
 	// timeout (that of store.Open) waits for the close; both reads below use this
 	// handle, because a handle without one fails at once with SQLITE_BUSY.
-	h, err := sql.Open("sqlite", "file:"+db+"?mode=ro&_pragma=busy_timeout(10000)")
+	h, err := sql.Open("sqlite", "file:"+db+readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}

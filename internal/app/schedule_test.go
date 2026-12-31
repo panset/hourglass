@@ -58,8 +58,8 @@ func TestDEP13_DueAtStartWhenTheTimePassedWhileDown(t *testing.T) {
 
 	r := startWithClock(t, cfg, db, hourglasstest.NewFakeClock(made.Add(24*time.Hour)))
 	var evs []hourglass.Event
-	// Well inside the 10 seconds of the loop's wait: the first pass is at once.
-	for deadline := time.Now().Add(5 * time.Second); len(evs) == 0 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	// Inside the 5 seconds of the loop's wait: the first pass is at once.
+	for deadline := time.Now().Add(4 * time.Second); len(evs) == 0 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		evs = appReceiver.EventsOfType(hourglass.EventDeploymentRequestDue)
 	}
 	if len(evs) != 1 || evs[0].Data["request"].(map[string]any)["id"] != float64(ids[0]) {

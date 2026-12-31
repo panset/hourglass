@@ -77,6 +77,8 @@ func writeDecodeError(w http.ResponseWriter, err error) {
 		apierr.Write(w, http.StatusBadRequest, apierr.Validation, fmt.Sprintf("request body exceeds %d bytes", MaxBodyBytes))
 	case errors.Is(err, io.EOF):
 		apierr.Write(w, http.StatusBadRequest, apierr.Validation, "request body is required")
+	case errors.As(err, &typeEr) && typeEr.Field == "": // the body itself; the type is a Go name
+		apierr.Write(w, http.StatusBadRequest, apierr.Validation, "request body must be a JSON object")
 	case errors.As(err, &typeEr):
 		apierr.WriteField(w, http.StatusBadRequest, apierr.Validation,
 			fmt.Sprintf("%s must be of type %s", typeEr.Field, typeEr.Type), typeEr.Field)

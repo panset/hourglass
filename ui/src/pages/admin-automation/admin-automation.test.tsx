@@ -61,7 +61,7 @@ describe("DEP-29 the checklist", () => {
 
   it.each([
     ["accepted before the last save", { ...acceptedTest, at: "2026-12-29T20:00:00Z" }, "The form was changed after that. Send another."],
-    ["refused", { ...acceptedTest, outcome: "refused", message: "No room." }, "Dec 29, 17:12 PST. Automation: No room."],
+    ["refused", { ...acceptedTest, outcome: "refused", message: "No room." }, "RefusedDec 29, 17:12 PST.Send a test request"],
     [
       "not delivered",
       { ...acceptedTest, outcome: "not_delivered", reason: "status", message: "HTTP 502" },

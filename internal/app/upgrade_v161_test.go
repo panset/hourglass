@@ -98,7 +98,7 @@ func copyV161Database(t *testing.T) (cfg, db string, f v161Facts, before tableDu
 
 func schemaVersion(t *testing.T, db string) int {
 	t.Helper()
-	h, err := sql.Open("sqlite", "file:"+db+"?mode=ro")
+	h, err := sql.Open("sqlite", "file:"+db+readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestUPG4_ApplicationStartsOnV161DatabaseMigratesAndRestartsClean(t *testing
 		t.Errorf("schema_migrations has %d rows after the start, want %d: four migrations should be applied",
 			len(mig.rows["schema_migrations"]), len(before.rows["schema_migrations"])+4)
 	}
-	h, _ := sql.Open("sqlite", "file:"+db+"?mode=ro")
+	h, _ := sql.Open("sqlite", "file:"+db+readOnly)
 	var ic string
 	var fk int
 	_ = h.QueryRow(`PRAGMA integrity_check`).Scan(&ic)
@@ -200,7 +200,7 @@ func TestUPG4_ApplicationStartsOnV161DatabaseMigratesAndRestartsClean(t *testing
 
 func countWhere(t *testing.T, db, q string) int {
 	t.Helper()
-	h, err := sql.Open("sqlite", "file:"+db+"?mode=ro")
+	h, err := sql.Open("sqlite", "file:"+db+readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestUPG4_OpenKeepsEveryRowRoleBalanceAndSetting(t *testing.T) {
 
 func sqliteSequences(t *testing.T, db string) map[string]int64 {
 	t.Helper()
-	h, err := sql.Open("sqlite", "file:"+db+"?mode=ro")
+	h, err := sql.Open("sqlite", "file:"+db+readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +415,7 @@ func TestUPG4_FailedMigrationLeavesTheDatabaseOpenableByV161(t *testing.T) {
 		if !reflect.DeepEqual(after.columns, planted.columns) {
 			t.Errorf("%s: columns changed: %v", what, after.columns)
 		}
-		h, err := sql.Open("sqlite", "file:"+db+"?_pragma=foreign_keys(1)")
+		h, err := sql.Open("sqlite", "file:"+db+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(10000)")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -467,7 +467,7 @@ func startFailing(t *testing.T, cfg, db string) string {
 
 func masterSQL(t *testing.T, db string) []string {
 	t.Helper()
-	h, err := sql.Open("sqlite", "file:"+db+"?mode=ro")
+	h, err := sql.Open("sqlite", "file:"+db+readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}

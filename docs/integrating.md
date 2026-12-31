@@ -80,7 +80,7 @@ This section is for a service that was built against an earlier release and alre
 
 **Steps to adopt automated deployment requests.** Do them in order.
 
-1. **Upgrade Hourglass**, with a backup first ([the upgrade notes](deploying.md#upgrading-to-automated-deployment-requests-migration-0012)).
+1. **Upgrade Hourglass**, with a backup first ([the upgrade notes](deploying.md#upgrading-to-v1100-automated-deployment-requests-migration-0012)).
 2. **Read [Carry out deployment requests](#carry-out-deployment-requests)** and build the job. Ask the admin for the two new scopes on your service account. Your service keeps working as before until step 4.
 3. **Agree on the form** with the admin, who saves it.
 4. **Stop deploying on `hold.acquired`** and stop deploying held setups in your reconciliation, and in the same change ask the operator to mark your webhook as the receiver and restart Hourglass. From then on people who do not have the feature yet deploy by hand, so do this when testing is about to start.
@@ -627,6 +627,8 @@ Requirements for your receiver:
   ok = hmac.compare_digest(want, request.headers["X-Hourglass-Signature"])
   ```
 
+  Answer `401` when the header is missing or wrong, and do nothing else with the body. Any status outside 200 to 299 has the same effect. Hourglass does not try again: an event is recorded as failed, and for a [deployment request](#carry-out-deployment-requests) nothing is stored and the developer reads "Automation is unavailable". When this happens to every call, the secret on your side is not the one in the config file. The admin's test request then shows the reason `status` with your `401`.
+
 - **Make every handler idempotent.** Key your work on `hold.id`, and the work of a deployment request on the request's `id`.
 - **Answer 2xx to an event type you do not know**, and ignore it. Later releases can add types.
 - **Do not rely on receiving every event, or on their order across holds.** Each is delivered at most once and never retried. If your receiver is down, the event is gone. Reconciliation, below, is what makes the integration correct.
@@ -701,6 +703,8 @@ You do **not** need this call for the normal release path. When a user asks to r
 ## Carry out deployment requests
 
 Without this job, your service decides when to deploy: a user acquires a setup and you deploy it. With it, a developer who holds a setup asks, from the Setups page, for it to be deployed or undeployed, now or at a set time. For a deploy they fill in a form that an admin wrote. Hourglass checks the answers against the form, passes the request to your service, keeps the schedule, and shows the developer what you report. Your service accepts or refuses, does the work, and says how it went. The web pages call your service "automation". This job is optional.
+
+If an AI coding agent will do this job in your service's repository, give it [Connect your deploy and undeploy logic to Hourglass](integrating-with-an-ai-agent.md): it holds everything this job needs, in one file.
 
 In short, for each request:
 
@@ -919,7 +923,7 @@ curl -sS -X POST "$HOURGLASS/api/v1/integration/deployment-requests/2/status" \
   -d '{"phase": "succeeded", "message": "Deployed.", "resolved": {"installer_build": "5.1.1-19"}}'
 ```
 
-**A status changes only the request.** `succeeded` does not mark the setup deployed, and does not start, stop or change charging. Your deployments report does that, so send it as soon as the work is done. After a success, nobody can ask for a deploy or undeploy of that setup until the next poll has succeeded.
+**A status changes only the request.** `succeeded` does not mark the setup deployed, and does not start, stop or change charging. Your deployments report does that, so send it as soon as the work is done. After a success, nobody can ask for a deploy or undeploy of that setup until the next poll has succeeded. The same holds for every setup after Hourglass starts, until its first successful poll: the Setups page offers neither action, and the API answers 409 `It is not known yet whether lab-03 is deployed. Try again in a few minutes.` That needs current deployments and pressure reports from you, so on a new or restarted stack send them, and wait for a poll, before you try a request.
 
 What can be refused, in the order it is checked (`resolved` comes last):
 
@@ -968,7 +972,7 @@ If a request that you had started is closed and you cannot stop, finish, and let
 
 ### Rules for doing the work
 
-1. **A request is real when the read lists it.** Before you start, report `in_progress`, and start only if the answer is `200`. On `404` within 2 minutes of accepting, wait a few seconds and try again: Hourglass may still be storing it. On any other refusal, do not start. On a network error or a 5xx, try again.
+1. **Start a request only after Hourglass has answered `200` to its `in_progress` report.** You do not have to read the list first. Before you start, report `in_progress`, and start only if the answer is `200`. On `404` within 2 minutes of accepting, wait a few seconds and try again: Hourglass may still be storing it. On any other refusal, do not start. On a network error or a 5xx, try again.
 2. **`in_progress` is not a lock.** It is accepted again for a request that is already in progress. After a restart, look at your own records and the infrastructure before you go on with a request the read shows as `in_progress`; do not start it from the beginning. Run one worker, or lock on the id yourself.
 3. **Drop a request that the read does not list, but not in the first 2 minutes after you accepted it.** A request missing after that has ended, or was never stored.
 4. **Keep the secrets of a request until it has ended**, by rule 3 or by your own final report, and then delete them. If you lose them before that, report `failed` once the request is due and ask the developer to submit again; do not go on with your default.

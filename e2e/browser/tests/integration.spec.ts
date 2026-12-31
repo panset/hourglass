@@ -1919,7 +1919,7 @@ test("integration: service account, reported deployments and pressure, webhooks,
       const [due] = await receiver.waitFor("deployment_request.due", (e) => (e.body.data.request as J).id === id, mark, 20_000);
       const late = (Date.parse(due!.body.time) - runAt.getTime()) / 1000;
       expect(late, "seconds between the set time and the event").toBeGreaterThanOrEqual(0);
-      expect(late, "seconds between the set time and the event").toBeLessThan(11); // 10, and the call that moved the clock
+      expect(late, "seconds between the set time and the event").toBeLessThan(10); // the server looks every 5
       const r = due!.body.data.request as J;
       expect(r).toMatchObject({ phase: "due", action: "deploy" });
       expect(r.answers.installer_password, "the event has no secret").toEqual({ secret_given: true });

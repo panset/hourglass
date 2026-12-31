@@ -233,8 +233,8 @@ func (w *walk) passed() {
 	w.t.Helper()
 	select {
 	case d := <-w.idle:
-		if d > 10*time.Second {
-			w.t.Errorf("the loop waits %v: a request can be late by more than 10 seconds", d)
+		if d > 5*time.Second {
+			w.t.Errorf("the loop waits %v: no margin on the 10 seconds a request may be late", d)
 		}
 	case <-time.After(10 * time.Second):
 		w.t.Fatal("the loop made no pass")
