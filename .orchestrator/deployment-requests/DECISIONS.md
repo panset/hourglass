@@ -803,3 +803,27 @@ by code only; `https` for the receiver; the images before the tag.
 Decided by the orchestrator: release now, as the owner asked and the verifier found ready. Commit the
 work of 25, 26, 27 by path; the owner's secret check on the whole branch; merge commit on `main`; push
 `main`; tag and push `v1.10.0`; confirm the images. The four `machine-*.txt` files are never staged.
+
+## 2026-12-31: released as v1.10.0
+
+- Commit `78601f0` on the feature branch holds the work of 25, 26 and 27.
+- The owner's secret check on the whole branch (the pattern scan, then a read by the secret-check
+  agent): no credential; the pattern scan's 16 lines are documentation examples and test probes; the
+  v1.9.0 fixture holds only invented names and addresses. One finding: the link to the owner's canvas of
+  sample screens is new to `main` with this push. **The orchestrator had told the owner it was already
+  on `main`; that was wrong**: `main` held two links to other canvases of the first job, not this one.
+  Checked before pushing: the canvas is private to the owner and the link fails for everyone else, so
+  the push publishes an identifier and no content, as the two earlier links do. The owner had been told
+  where the link is ("Before any push") and then asked for the merge. Pushed with the link; the owner is
+  told of the correction and can have it removed in a later commit (history would keep it).
+- `main` had not moved on the remote. Merge commit `cf43f80` ("Merge automated deployment requests
+  (DEP-1 to DEP-30)"); its tree is equal to the verified tree of `78601f0`. Pushed `5afd30c..cf43f80`.
+- Tag `v1.10.0` (a plain tag, as the earlier ones) on `cf43f80`, pushed. The release run succeeded.
+  `ghcr.io/panset/hourglass`, `hourglass-api` and `hourglass-ui` answer at `v1.10.0` and at `latest`
+  with the same digest each, for linux/amd64 and linux/arm64.
+- The feature branch is not pushed. No pull request. No GitHub release page (none was made for earlier
+  versions).
+- Open, for the owner: the seven findings of 27 (a docs follow-up of a few sentences is recommended:
+  the `hold.acquiring` warning, the trial stack's sign-in values, the design's "is not released"); the
+  REVIEW rows D139, D145, D149 to D159, D162, D163; the singular spelling of a customer's service name
+  already on `main` in 10 files of earlier jobs; the tryout server still runs the build of `2467149`.
