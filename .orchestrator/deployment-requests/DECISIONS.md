@@ -717,3 +717,17 @@ final report as small follow-ups, since each is a wording change to a verified d
 plan. Decided by the orchestrator: commit 20b, 21, 22 and the decision rows D145 to D160 now; the
 examples and the verifier's service stay untracked as evidence, as with earlier tasks. Task 24 (the
 owner's local server) started on opus.
+
+## 2026-12-31: task 24 done; the job's work is finished, nothing pushed
+
+Task 24 (opus): the owner's local server runs from commit `2467149` in `~/hourglass-demo/`, at
+`http://hourglass-demo.localhost:18480`, on 127.0.0.1 ports 18480 to 18483 with one sign-in container.
+Invented data; the setting at testing with one tester; a scripted automation that accepts, refuses on a
+documented value, fails on another, and can be stopped. The agent tried a refusal, deploy now, deploy at
+a set time, undeploy with release, a failed deploy, the automation stopped, and the admin page in
+headless Chromium, then reset the data. Not tried: Safari, Firefox, a Mac restart, accepting the offered
+transfer. The orchestrator checked once that the address answers 200, that every demo port listens on
+127.0.0.1 only, and that 8080 and 8081 still listen. No fable verification covers 24 (the plan has
+none; it changes nothing in the repository). `machine-before.txt` and `machine-after.txt` in the task
+folder hold the owner's container names and are never to be committed. Final report sent to the owner
+with the open questions; no push, tag or pull request.
