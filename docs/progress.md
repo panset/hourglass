@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-07
+Last updated: 2026-12-31
 
 Status of Hourglass v1 against the spec in [SPEC.md](SPEC.md). Decisions are
 in [decisions.md](decisions.md). The task-by-task record (briefs, results,
@@ -227,6 +227,45 @@ Checked so far: independent verification (tasks 16, 20, 22, 36 and 38) found no 
 - Going back to `v1.6.1` after a successful upgrade needs the pre-upgrade backup. In split mode both images should be upgraded before anyone edits roles (D112(d)). That a v1.6.1 binary refuses a `manager` entry in a pre-approved users file appears to be so but was not run.
 - A manager's projected run-out in the dummy organization shows "not this month" until the holds have burned for about an hour (inference).
 - `docs/SPEC.md` and the spec's source still lack the manager requirements and table rows; D115 lists the edits they need.
+
+## Automated deployment requests (owner-directed, 2026-12-31; not released)
+
+Built on the branch `feat/deployment-requests`, cut after release `v1.9.0`, to [design/deployment-requests.md](design/deployment-requests.md) and [its requirements](design/deployment-requests-requirements.md) (DEP-1 to DEP-30; decisions from D124 on). The task record is under `.orchestrator/deployment-requests/`. When this entry was written nothing was merged or tagged. `docs/SPEC.md` is not edited; D136 and D140 list the edits its source needs.
+
+**Built**
+
+- A holder asks from the Setups page for a deploy or an undeploy, now or at a set time, and can change or cancel it until it starts. The customer's own integration service accepts or refuses each request while the developer waits, and reports how it goes. Hourglass itself still deploys nothing.
+- A form that an admin writes (text with presets, choice, secret, checkbox; fields shown by another field's value). Secret answers go to the service once and are never stored or logged (D126, D147).
+- The setting off, testing with named testers, or on for everyone; a checklist, a test request, the open requests and the latest calls on the admin's Automation page. Off after install and after an upgrade.
+- "Release the setup when it is deleted", carried out by the poll that no longer sees the setup (D131). A request ends with its hold (D130).
+- The optional `DeploymentReceiver` interface with a fake and a conformance suite, the `deployment_requests` key of the `webhook` hook, two event types, fourteen routes and two service account scopes.
+- One migration, `0012_deployment_requests`: five new tables, nothing existing changed (D127).
+
+| Requirement | Tests (examples) |
+|---|---|
+| DEP-1, DEP-27 | Go `TestDEP1_OffAfterInstallAndEveryRequestRouteAnswersNotConfigured`, `TestDEP27_NonTesterGetsExactlyWhatOffGives` |
+| DEP-2 to DEP-4 | Go tests in `internal/deployform/` and `internal/api/deployment_form_test.go`; UI tests of the editor |
+| DEP-5 | Go `TestDEP5_SecretValueAppearsNowhere`, `TestDEP5_NothingTheServiceRepeatsLeavesTheCallPath` |
+| DEP-6 to DEP-12 | Go `TestDEP6_OnlyTheHolderCanAsk`, `TestDEP10_RefusalStoresNothingAndCarriesFieldMessages`, `TestDEP11_OneOpenRequestPerHold`; UI `ui/src/pages/setups/deployments.test.tsx` |
+| DEP-13 to DEP-17 | Go `TestDEP13_ScheduledRequestBecomesDueAtItsTime`, `TestDEP14_TheFirstPollThatAgreesConfirmsASuccess`, `TestDEP17_AReportedStatusChangesNoCharge` |
+| DEP-18 to DEP-20 | Go `TestDEP18_UndeployOnlyOnTheCallersDeployedHold`, `TestDEP19_ReleaseWhenDeletedReleasesAtThePollThatNoLongerSeesTheSetup`, `TestDEP20_ARequestEndsWithItsHold`; UI `ui/src/pages/setups/release.test.tsx` |
+| DEP-21 to DEP-23 | Go `hooks/webhook/deployment_test.go`, `internal/api/deployment_status_test.go`, `internal/api/deployment_list_test.go` |
+| DEP-24, DEP-30 | Go `TestDEP24_V190ResponsesAreUnchangedWhileOff`, `TestDEP30_V190DatabaseUpgradesAtStartAndKeepsEveryRow`, on a database recorded from the `v1.9.0` source and checked against the released image (D134) |
+| DEP-25 | Go `TestDEP25_WholePathWithAScriptedService`; steps D1 to D14 of `e2e/run.sh integration` |
+| DEP-26 | This page and the guides: `docs/deploying.md`, `docs/extending.md`, `docs/ui-notes.md`, `README.md` |
+| DEP-28, DEP-29 | Go `internal/api/test_request_test.go`, `internal/api/automation_test.go` |
+
+Checked on 2026-12-30 by an agent that did not write the code, before the documents were written: `./ci.sh` (43 test targets), 1020 Go tests, 895 UI tests, `e2e/run.sh integration` (36 steps) and `e2e/run.sh both` (56 steps), all passed with nothing skipped. 29 of the 30 requirements were met; DEP-26, the documents, was not built yet. The same agent went through the feature by hand in a browser, searched every table, log and response for typed secrets and found none, and upgraded the recorded `v1.9.0` database with the real image.
+
+**Not finished, not verified, or left as is**
+
+- No real integration service has used it: every run had a scripted one.
+- Chromium only. Firefox, Safari and a screen reader were not tried.
+- Not in the browser scenario, but in unit tests and checked by hand: split mode, Change, Cancel, a failed and an overdue request, and Transfer.
+- The schedule is looked at every 10 seconds, so a request can become due up to 10 seconds, plus the time of one pass, after its set time.
+- After a success nobody can ask for a deploy or undeploy of that setup until the next successful poll, and a request that ends while the feature is off is not shown to its holder. Both are in the known limits of `docs/deploying.md`.
+- The events sent with the feature off were not compared with those of `v1.9.0`.
+- `TestUPG4_ApplicationStartsOnV161DatabaseMigratesAndRestartsClean` failed with "database is locked" in 3 of 1350 runs under load, and in 1 of 1350 on `main`: the test's own read has no busy timeout. UI tests can time out when several suites run at once.
 
 ## Milestones
 

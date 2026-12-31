@@ -4,7 +4,7 @@ Hourglass meters how long people hold shared setups. It does not know what a set
 
 If you only need to tell Hourglass what is deployed and how busy the lab is, and to react to acquire and release, you do not need any of this: the [integration guide](integrating.md) does it over HTTP with the stock container and no Go. Use this page when you need behaviour the integration API cannot give.
 
-This page covers the four extension interfaces, the event list, how to build a binary with your own extensions, and the bundled extensions. A complete third-party build lives in [`examples/custom`](../examples/custom/README.md).
+This page covers the four extension interfaces, the optional receiver of deployment requests, the event list, how to build a binary with your own extensions, and the bundled extensions. A complete third-party build lives in [`examples/custom`](../examples/custom/README.md).
 
 ## What the core knows
 
@@ -451,7 +451,7 @@ HOURGLASS_ADMIN_PASSWORD="choose-a-long-local-password" \
 | `UI` | Static files served at `/` in bundled mode (an `fs.FS` with `index.html` at its root). Nil means API-only. |
 | `Clock` | Anything with `Now() time.Time`. Nil means the wall clock. Used by tests. |
 
-`Run` blocks until its context is cancelled, then shuts down in order (HTTP, collector, event queue, database) within 10 seconds and returns nil. A third-party binary cannot embed the bundled UI, because the embedding sits behind a build tag inside this repository. Run it API-only and serve the `hourglass-ui` image beside it ([split mode](deploying.md#bundled-and-split-mode)), or pass your own `fs.FS` in `Options.UI`.
+`Run` blocks until its context is cancelled, then shuts down in order (deployment calls, HTTP, collector and deployment schedule, event queue, database) within 10 seconds and returns nil. A third-party binary cannot embed the bundled UI, because the embedding sits behind a build tag inside this repository. Run it API-only and serve the `hourglass-ui` image beside it ([split mode](deploying.md#bundled-and-split-mode)), or pass your own `fs.FS` in `Options.UI`.
 
 ## Events
 
@@ -472,6 +472,8 @@ Hooks receive every event. `hourglass.EventTypes()` returns the list in this ord
 | `user.approved` | An admin assigns a first role, or a pre-approved SSO user signs in and is approved | No | the user, with the new roles | null | null | `{}` |
 | `period.closed` | The monthly rollover finishes | No | null | null | null | `{"period": "2026-10", "next": "2026-11", "users": 12}` |
 | `poll.failed` | A collector run fails | No | null | null | null | `{"error": string}` |
+| `deployment_request.due` | A scheduled deployment request reaches its time. Not sent for a request made for now | No | the holder | yes | yes | `{"request": object}` |
+| `deployment_request.cancelled` | An open deployment request ends without having run to a result: cancelled, replaced by a change, or ended with its hold | No | the holder | yes | yes | `{"request": object, "reason": string}` |
 
 Notes on the table:
 
@@ -481,6 +483,8 @@ Notes on the table:
 - `hold.releasing` fires once per hold, when `release_requested_at` is first set; a repeat click changes nothing and fires nothing. A pending release cannot be cancelled. If no poll has succeeded since the process started, or the last successful poll did not report the setup, a user's release is immediate and only `hold.released` fires.
 - The `release_requires_teardown` setting no longer refuses a release (the `still_deployed` error is gone). It decides whether a release of a still-deployed setup is pending (the default) or immediate. See [Deploying](deploying.md#settings-stored-in-the-database).
 - `hold.metering_started`, `hold.deployed` and the balance events come from the poll, and their `time` is the poll time. If the same poll produces several, they are queued in that order: metering started, deployed, then balance events.
+- The two `deployment_request.*` events exist only while people use [automated deployment requests](#receive-deployment-requests). `data.request` is the request as the integration API's read gives it: a secret answer is only `{"secret_given": true}` or `false`, never the value. `reason` is one of `holder`, `admin`, `replaced`, `hold_released`, `hold_releasing`, `hold_transferred` and `not_stored`. The last one means that the receiver accepted a request that Hourglass then could not keep, for example because the hold ended during the call: drop it.
+- When a hold's change ends a request, `deployment_request.cancelled` comes before `hold.released`. When a release becomes pending, it comes after `hold.releasing`. No event is sent when a service reports a request's status, and none for a test request.
 - A hook may filter by event type. The core delivers every event to every hook and records each delivery; filtering is the hook's job (the bundled `webhook` hook has a `types` list).
 
 ### JSON form
@@ -542,16 +546,19 @@ hooks:
 | `url` | Required. An absolute `http` or `https` URL. |
 | `secret` | Optional. When set, each request is signed. |
 | `types` | Optional list of event types. Default: all. An empty list sends nothing. An unknown type fails startup. |
+| `deployment_requests` | Optional, default `false`. `true` makes this hook the [receiver of deployment requests](#receive-deployment-requests). At most one hook may be it. The two `deployment_request.*` events then reach this hook whatever `types` says. |
 
 Each request is a `POST` with these headers:
 
 | Header | Value |
 | --- | --- |
 | `Content-Type` | `application/json` |
-| `X-Hourglass-Event` | The event type, for example `hold.acquired` |
+| `X-Hourglass-Event` | The event type, for example `hold.acquired`, or `deployment_request.submit` for a deployment request |
 | `X-Hourglass-Signature` | Only with a secret: `sha256=` and the hex HMAC-SHA256 of the raw request body, keyed with the secret |
 
 Any status outside 200 to 299, or a transport error, is a failed delivery. Redirects are not followed. For `hold.acquiring`, the first 200 bytes of the response body (with the secret redacted) become the veto message shown to the user, so a vetoing endpoint should return a short human-readable body. Transport errors are reduced to a class such as `timeout` or `connection failed` so the URL never leaks.
+
+**With `deployment_requests: true`** the hook also POSTs each deployment request to the same `url`, signed the same way, and waits for the decision. The decision is in the body of the answer, with any status from 200 to 299: `{"accepted": true}`, or `{"accepted": false, "message": "...", "fields": {"<field key>": "..."}}`. Other members are ignored. The rest is "not delivered": another status (`status`), and a body that is not JSON, has no `accepted` or is over 64 KiB (`invalid_reply`). The request holds the developer's secrets in the clear, so use an `https` URL. For the same reason, a failed delivery of a `deployment_request.*` event is recorded with the status code only, not with the response body. The [integration guide](integrating.md) is written for whoever builds the service that answers.
 
 To verify a signature, compute the HMAC over the raw bytes you received, before parsing:
 
@@ -574,9 +581,67 @@ ok = hmac.compare_digest(want, header)
 
 The Python check was run against the captured `poll.failed` delivery above and matched.
 
+## Receive deployment requests
+
+With [automated deployment requests](deploying.md#automated-deployment-requests) turned on, a developer can ask, from the Setups page, for a setup they hold to be deployed or undeployed. Hourglass puts the request to one of your hooks, which accepts or refuses it. If your service speaks HTTP, use the [webhook hook](#the-webhook-hook) with `deployment_requests: true` and skip this section.
+
+A hook becomes the receiver by also implementing one method. The declarations are in [`pkg/hourglass/deployment.go`](../pkg/hourglass/deployment.go):
+
+```go
+type DeploymentReceiver interface {
+	ReceiveDeploymentRequest(ctx context.Context, call DeploymentCall) (DeploymentAnswer, error)
+}
+
+type DeploymentCall struct {
+	// Test marks a request an admin sends to check the receiver: validate it
+	// and do nothing else. Its request id is 0, and Setup and Hold are nil.
+	Test    bool
+	Time    time.Time
+	Request DeploymentRequest
+	User    *User
+	Setup   *Setup
+	Hold    *Hold
+}
+
+type DeploymentRequest struct {
+	ID                 int64      // never used twice; 0 for a test
+	Replaces           *int64     // the scheduled request this one would replace
+	Action             string     // DeploymentDeploy or DeploymentUndeploy
+	RunAt              *time.Time // nil means now
+	ReleaseWhenDeleted bool
+	Answers            map[string]FieldAnswer // by field key
+}
+
+type DeploymentAnswer struct {
+	Accepted bool
+	Message  string            // why it was refused, for the developer
+	Fields   map[string]string // a message per field key
+}
+```
+
+- **It is optional, and there is at most one.** Two hooks in the config that both implement it stop the start with an error that names both. With none, the feature cannot be turned on.
+- **It is not an event.** `deployment_request.submit` is not in `EventTypes()`, no other hook sees the call, and nothing about it is written to `event_deliveries`. Hourglass keeps the time, the setup, the person and the outcome of each call, not the answers or your messages.
+- **A person is waiting.** Decide and return; do the work afterwards. The limit is 30 seconds and is not configurable. Return when `ctx` ends: it ends at the limit and when the server shuts down, and not when the developer closes the browser. Calls for different people can run at the same time.
+- **Accepting is a promise to act at the right time.** With `RunAt` nil, start now. Otherwise wait for the `deployment_request.due` event with the same request id. An undeploy has no answers.
+- **Answers hold secrets.** Each `FieldAnswer` has exactly one of `Choice`, `Text`, `Preset`, `Secret` and `Checked` set. Hourglass passes a secret on once and does not keep it. Do not log it and do not put it in an error or a message.
+- **`Message` and `Fields` are shown to the developer** when you refuse, each cut at 500 characters; a key that is not in the form is dropped. With no `Message` they read "Automation did not accept this request." Both are ignored when you accept.
+- **An error means the call was not delivered.** The developer is told that automation is unavailable, and the request is not stored. Return a `*hourglass.ReceiverError` to say why:
+
+| `Reason` | Constant | Use it when |
+| --- | --- | --- |
+| `unreachable` | `ReceiverUnreachable` | There was no connection. Also what any other error counts as |
+| `timeout` | `ReceiverTimeout` | There was no answer in time |
+| `certificate` | `ReceiverCertificate` | The TLS certificate was not accepted |
+| `status` | `ReceiverStatus` | The far end answered with an HTTP status that is not a success. Set `HTTPStatus` to it, for this reason only |
+| `invalid_reply` | `ReceiverInvalidReply` | The answer was not a decision. A panic counts as this too |
+
+Admins see the reason and the status code on the Automation page. `Detail` is for your own tests: Hourglass never shows, stores or logs it.
+
+The receiver only takes the request. How the work goes is reported over the integration API, by a service account with the `deployment_requests:write` scope; see the [integration guide](integrating.md).
+
 ## Test an extension
 
-`pkg/hourglasstest` has fakes, a snapshot builder and one conformance suite per interface. Each check is a subtest named after the contract it verifies. Run each suite from its own test function:
+`pkg/hourglasstest` has fakes, a snapshot builder and one conformance suite per interface, the optional receiver included. Each check is a subtest named after the contract it verifies. Run each suite from its own test function:
 
 ```go
 func TestProviderConformance(t *testing.T) {
@@ -595,6 +660,11 @@ func TestPolicyConformance(t *testing.T) {
 func TestHookConformance(t *testing.T) {
 	hourglasstest.TestHook(t, func() hourglass.Hook { return newMine() })
 }
+
+// Only for a hook that receives deployment requests.
+func TestReceiverConformance(t *testing.T) {
+	hourglasstest.TestDeploymentReceiver(t, func() hourglass.DeploymentReceiver { return newMine() })
+}
 ```
 
 | Suite | What it checks |
@@ -603,10 +673,11 @@ func TestHookConformance(t *testing.T) {
 | `TestPressureSource` | Name; the value is finite and within 0 to 1, or an error; cancellation; the snapshot is not mutated |
 | `TestMeteringPolicy` | Name; weight is finite and not negative; `Reason` is set when `Meter` is true; the same input gives the same decision; cancellation; inputs are not mutated |
 | `TestHook` | Name; every event type is accepted with nil `User`, `Setup` and `Hold`; `Handle` returns within the context deadline; an unknown event type is tolerated |
+| `TestDeploymentReceiver` | A deploy, an undeploy and a test each return within the context deadline; a `ReceiverError` has a known reason, and a status code only with `status`; an error never holds a secret of the call; the call is not mutated; safe for concurrent use |
 
-Point `TestHook` at a test double, not a live service: it sends every event type.
+Point `TestHook` and `TestDeploymentReceiver` at a test double, not a live service: the first sends every event type, the second sends requests.
 
-The fakes (`FakeProvider`, `FakePressureSource`, `FakePolicy`, `FakeHook`, `FakeClock`) record calls and let you set values and errors. `hourglasstest.NewSnapshot()` builds a `Snapshot` with `.Setup(...)`, `.Hold(...)`, `.Allocation(...)`, `.At(...)` and `.ProviderConfigured(...)`. Run `go doc github.com/panset/hourglass/pkg/hourglasstest` for the full list.
+The fakes (`FakeProvider`, `FakePressureSource`, `FakePolicy`, `FakeHook`, `FakeReceiver`, `FakeClock`) record calls and let you set values and errors. `hourglasstest.NewSnapshot()` builds a `Snapshot` with `.Setup(...)`, `.Hold(...)`, `.Allocation(...)`, `.At(...)` and `.ProviderConfigured(...)`. Run `go doc github.com/panset/hourglass/pkg/hourglasstest` for the full list.
 
 To run the suites that ship with the repository:
 
@@ -655,7 +726,7 @@ All are linked into `hourglassd`. Setting a name in the config is what enables o
 | `inventory` | pressure source | none |
 | `vsphere` | pressure source | the same block as the `vsphere` provider |
 | `default` | metering policy | `start_after`, `start_on_allocation` |
-| `webhook` | hook | `url`, `secret`, `types` |
+| `webhook` | hook | `url`, `secret`, `types`, `deployment_requests` |
 | `reported` | provider | `max_age` |
 | `reported` | pressure source | `max_age` |
 

@@ -102,7 +102,7 @@ describe("DEP-14, DEP-15 the Deployment section", () => {
   });
 
   it("DEP-15 what automation resolved comes first, once when it is what was asked, and never for a secret", async () => {
-    const resolved = { channel: "next", build: "5.0.4-207", access_code: "zq-invented-9174" };
+    const resolved = { channel: "next", build: "1.2.3", access_code: "zq-invented-9174" };
     const full = stored({
       answers: { channel: { choice: "next" }, build: { preset: "latest_passed" } },
       status: { message: null, observed_at: null, received_at: null, resolved },
@@ -111,7 +111,7 @@ describe("DEP-14, DEP-15 the Deployment section", () => {
     mount();
     await openStatus();
     await within(dialog()).findByText("Answers");
-    expect(section()).toEqual(expect.arrayContaining(["Channel: next", "Build: 5.0.4-207 (Latest that passed checks)", "Access code: Automation's default", "Keep logs: No answer"]));
+    expect(section()).toEqual(expect.arrayContaining(["Channel: next", "Build: 1.2.3 (Latest that passed checks)", "Access code: Automation's default", "Keep logs: No answer"]));
     expect(document.body.textContent).not.toContain("zq-invented");
   });
 

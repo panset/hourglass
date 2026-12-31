@@ -16,6 +16,8 @@
 # them; with none set nothing changes (e2e/README.md, "Other host ports").
 # Each of bundled and split runs the acceptance path and then the manager-roles scenarios (e2e/browser/tests/managers.spec.ts)
 # on a fresh stack; E2E_SPECS="managers" (or "acceptance") runs only one of them.
+# E2E_STEPS=<regular expression> runs only a part of the integration scenario. Such a run names the steps it ran and left
+# out, at its end and in steps.json, and exits non-zero unless E2E_PART_RUN=1 says that a part is meant.
 # What it needs and how it behaves: e2e/README.md. Installs the npm packages when e2e/browser/node_modules is
 # missing and downloads Chromium only when neither it nor system Chrome already launches.
 set -uo pipefail

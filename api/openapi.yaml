@@ -4586,7 +4586,7 @@ components:
             fields of the request that are not secret. It replaces the values
             reported earlier; without it they stay.
           additionalProperties: {type: string, maxLength: 500}
-          example: {build: 5.0.4-207}
+          example: {build: 1.2.3}
       additionalProperties: false
     DeploymentStatusResult:
       type: object

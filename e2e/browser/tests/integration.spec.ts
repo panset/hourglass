@@ -83,9 +83,17 @@ async function shot(page: Page | undefined, label: string, o: { viewport?: boole
   await page.screenshot({ path: file, fullPage: !o.viewport }).catch(() => undefined);
 }
 
-/** E2E_STEPS, a regular expression over step ids, runs only those steps after I0 to I2, for work on one of them (e2e/README.md). */
+/**
+ * E2E_STEPS, a regular expression over step ids, runs only those steps after I0 to I2, for work on one of them (e2e/README.md).
+ * Such a run says so at its end and in steps.json, and fails unless E2E_PART_RUN=1 says that a part is meant.
+ */
 const ONLY = process.env.E2E_STEPS ? new RegExp(process.env.E2E_STEPS) : undefined;
-const wanted = (id: string) => !ONLY || /^I[012]$/.test(id) || ONLY.test(id);
+const leftOut: string[] = [];
+const wanted = (id: string) => {
+  const yes = !ONLY || /^I[012]$/.test(id) || ONLY.test(id);
+  if (!yes) leftOut.push(id);
+  return yes;
+};
 
 /** Runs one step; a failure is recorded (with a screenshot) and the run goes on. */
 async function step(id: string, title: string, page: () => Page | undefined, fn: () => Promise<void>) {
@@ -1611,6 +1619,9 @@ test("integration: service account, reported deployments and pressure, webhooks,
     const withoutFeature = async (p: Page, who: string) => {
       const list = await loadSetups(p);
       expect(JSON.stringify(list), `${who}: the setups list`).not.toContain('"automation"');
+      const buttons = await p.getByRole("table", { name: "All setups" }).getByRole("button").allTextContents();
+      expect(buttons, `${who}: the buttons of the rows are read`).toContain("Acquire");
+      expect(buttons.filter((b) => /^\s*(un)?deploy\b/i.test(b)), `${who}: Deploy and Undeploy buttons`).toEqual([]);
       const rows = await p.getByRole("table", { name: "All setups" }).evaluate((t: HTMLTableElement) =>
         [...t.rows].map((r) => [r.cells[0]!.textContent, r.cells[1]!.textContent, ...[...r.querySelectorAll("button")].map((b) => b.textContent)].join(" | ")),
       );
@@ -2161,11 +2172,12 @@ test("integration: service account, reported deployments and pressure, webhooks,
     reporter?.stop();
     await receiver.stop();
     const failed = results.filter((r) => r.status === "fail");
+    const partRun = leftOut.length ? { E2E_STEPS: process.env.E2E_STEPS, ran: results.map((r) => r.id), left_out: leftOut } : undefined;
     fs.mkdirSync(OUT, { recursive: true });
     fs.writeFileSync(
       path.join(OUT, "steps.json"),
       JSON.stringify(
-        { mode: MODE, seconds: Math.round((Date.now() - t0) / 1000), webhooks: receiver.events.map((e) => `${e.at} ${e.type}`), badSignatures: receiver.badSignatures, steps: results },
+        { mode: MODE, part_run: partRun, seconds: Math.round((Date.now() - t0) / 1000), webhooks: receiver.events.map((e) => `${e.at} ${e.type}`), badSignatures: receiver.badSignatures, steps: results },
         null,
         2,
       ),
@@ -2176,7 +2188,9 @@ test("integration: service account, reported deployments and pressure, webhooks,
     await adminCtx.close();
     for (const c of extraContexts) await c.close();
     for (const r of results) console.log(`${{ pass: "ok  ", fail: "FAIL", skip: "skip" }[r.status]} ${r.id} ${r.title} (${r.seconds}s)`);
+    if (partRun) console.log(`PART RUN, not the whole scenario: E2E_STEPS='${partRun.E2E_STEPS}' ran ${partRun.ran.join(" ")}; left out ${leftOut.join(" ")}`);
   }
   expect(receiver.badSignatures, "webhooks with a bad signature").toBe(0);
   expect(results.filter((r) => r.status === "fail").map((r) => `${r.id}: ${r.error}`), "failing steps").toEqual([]);
+  if (process.env.E2E_PART_RUN !== "1") expect(leftOut, "steps left out by E2E_STEPS; set E2E_PART_RUN=1 if a part run is meant").toEqual([]);
 });

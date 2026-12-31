@@ -105,6 +105,11 @@ type v190State struct {
 
 func readV190State(t *testing.T, db string) v190State {
 	t.Helper()
+	// The last connection of a stopped Run can still be closing, which locks the
+	// file; see TestDEP30_FailedMigration0012LeavesTheDatabaseAsItWas. The helpers
+	// below append "?mode=ro" to the path and set no busy timeout, so the path
+	// brings one, and "unused" takes in what they append.
+	db += "?mode=ro&_pragma=busy_timeout(10000)&unused="
 	return v190State{schemaVersion(t, db), masterSQL(t, db), dumpTables(t, db, nil), sqliteSequences(t, db)}
 }
 

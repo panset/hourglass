@@ -74,7 +74,7 @@ Each mode takes about 12 to 25 minutes, because the collector polls once a minut
 
 Outside the UI: the reporter and receiver (the customer's service), the test clock, the Keycloak lifetime call of D34, and the admin API for the collector, the audit log and the second, scope-limited account of I9 (D63). U20 to S3 act in the UI only, except that U20 stores the display label keys through the admin API. It needs the same prerequisites and the free port 9100 on the host. It takes about 30 minutes, 5 of them for the D steps: the first poll after start-up sleeps up to 5 minutes before the 1 minute interval applies. Artifacts go to `e2e/out/integration/`; `steps.json` also lists the webhooks received.
 
-While working on one part, `E2E_STEPS='^D' e2e/run.sh integration` runs I0 to I2 and then only the steps whose id matches the regular expression. It is not a run of the scenario: the steps left out are not in `steps.json`.
+While working on one part, `E2E_PART_RUN=1 E2E_STEPS='^D' e2e/run.sh integration` runs I0 to I2 and then only the steps whose id matches the regular expression. It is not a run of the scenario: the steps it ran and left out are named at its end and in `steps.json`, and without `E2E_PART_RUN=1` it exits non-zero.
 
 To bring the same stack up by hand and keep it running, see `e2e/integration-stack.sh`.
 

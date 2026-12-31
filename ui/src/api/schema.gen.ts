@@ -3504,7 +3504,7 @@ export interface components {
              *     reported earlier; without it they stay.
              *
              * @example {
-             *       "build": "5.0.4-207"
+             *       "build": "1.2.3"
              *     }
              */
             resolved?: {

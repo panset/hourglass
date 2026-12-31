@@ -47,6 +47,10 @@ requirements and the design are being changed to match at exactly those points.
 | 15b | Release reads the hold again only when the page showed an open request for it; every other release is as today | 8.2 |
 | 16a | No change: a failure stays on the row after a deployment by hand, as written | 2.2 |
 
+### Changes after decision D147 (20b)
+
+- D147: a refusal's text is not kept in the call log, so the checklist and the latest calls show "Refused" only; the admin who sends a test request still sees the text in the dialog (9.3, 9.6, 10.6).
+
 ### Changes after the review
 
 | Finding | What changed | Where |
@@ -914,7 +918,7 @@ without which the setting cannot leave Off; the card above says so.
 | Form | (Ready) "8 fields, saved {time}." Link "Edit form" | (Missing) "No form is saved." Link "Create form" |
 | Receiver | (Ready) "Hook: {name}, from the config file." | (Missing) "No hook is marked as the receiver. Set `deployment_requests: true` on one webhook in the config file and restart {brand}." |
 | Service account | (Ready) "{names} can read requests and report on them." | (Missing) "No enabled account holds both `deployment_requests:read` and `deployment_requests:write`. Add them to automation's account." Link "Service accounts" |
-| Test request | (Accepted) "{time}." Button "Send a test request" | None: (Not sent) "Send one to check that automation answers." · Refused: (Refused) "{time}. Automation: {message}" · Not delivered: (Not delivered) "{time}. {reason}" with the advice of 10.6. Same button. |
+| Test request | (Accepted) "{time}." Button "Send a test request" | None: (Not sent) "Send one to check that automation answers." · Refused: (Refused) "{time}." · Not delivered: (Not delivered) "{time}. {reason}" with the advice of 10.6. Same button. |
 | Deployment reports | not shown | Only when no provider is configured: (Missing) "No provider is configured, so no setup is ever reported deployed and Undeploy is never offered. Configure a provider in the config file and restart {brand}." |
 
 - Badges: Ready and Accepted green; Missing, Refused and Not delivered amber; Not sent grey.
@@ -984,7 +988,7 @@ Undeploy uses "the undeploy of". Errors: "Enter a reason."; "Use 500 characters 
 Table "Latest calls", the last 20, newest first, no sorting: Time, each with its zone | Call | Setup | By | Outcome.
 
 - Call: "Deploy", "Undeploy", "Change deploy", "Change undeploy", "Test".
-- Outcome: "Accepted in 0.4 s" · "Refused: {message}" · "Not delivered: {reason}" (red words; reasons in 10.6).
+- Outcome: "Accepted in 0.4 s" · "Refused" · "Not delivered: {reason}" (red words; reasons in 10.6).
 - Setup is blank for a test. Empty: "No calls yet."
 
 ### 9.7 Wireframe (testing)
@@ -1231,7 +1235,8 @@ banner at the top; the answers stay, so the admin can correct one and send again
 | `status` | "It answered with HTTP 502." | "Check automation's log." |
 | `invalid_reply` | "It answered, but not with a decision." | "The answer must be the JSON in the integration guide." |
 
-In the table of latest calls the same reasons are lower-case after "Not delivered:".
+In the table of latest calls the same reasons are lower-case after "Not delivered:". A refusal there and in the
+checklist is "Refused" only: its message is shown in this dialog and not kept (D147).
 
 ### 10.7 Wireframe
 

@@ -630,3 +630,90 @@ counted. The author made the D1 to D14 list itself (no document lists it), raise
 limit from 40 to 60 minutes and added `E2E_STEPS`. Not covered in a browser: split mode, Change,
 Cancel, failed, overdue, Transfer; the leak search was not tried against a deliberate leak. All passed
 to verifier 20. Verification 20 started.
+
+## 2026-12-30 Task 20 (VERIFY the whole, fable): pass; 15b to 19 verified and committed (7521cfc)
+
+Run by the verifier: `./ci.sh` exit 0; `go test -count=1 ./...` 1020 pass; UI 895 pass uncached;
+`bazel test //... --cache_test_results=no` 43 of 43; e2e on the alternative ports: integration 36
+steps, both 56 steps, none failed or skipped. 29 requirements met (DEP-1 to 25, 27 to 30); DEP-26 not
+verified because the documents are not written yet (tasks 21 to 23, as planned; not a failure of
+this verification). 16 breaks, all red but one the verifier added (finding 2). The owner's 19 answers,
+the secrets (0 hits outside the receiver), the real-image upgrade and a hand walk of 42 browser
+sessions in five roles, feature off and split mode: as required. No product defect. The nine known
+departures from `UX.md`: all acceptable. Twelve findings, none blocking:
+1. Three untracked files of task 19 held the owner's instance name: the two lists deleted and the
+   PROGRESS line reworded by the orchestrator, the same day.
+2. No UI unit test pins Deploy to `can_deploy`. 3. `E2E_STEPS` can give a green part run unnoticed.
+4. Step D1 asserts less than it records. 9. `UX.md` is behind D147. 12. A sample-like example build
+   value. All five, and the new v190 test of finding 7, go to task 20b; verifier 23 covers it.
+5. DEP-8's criteria 2 and 5 and several paths are not in the browser scenario (in unit tests, and
+   seen by hand). Accepted; in the final report.
+6. No margin on "within 10 seconds" (the loop waits 10 s; measured 0.46 s late at most). Owner's call.
+7. `TestUPG4_...` "database is locked": 3 of 1350 runs here, 1 of 1350 on a copy of `main`; older
+   than this job. The owner has been asked twice whether to fix the older tests; not done.
+8. UI tests time out under heavy load (old files and new alike). In the final report.
+10. Weak spots the verifier closed by hand; three still open (events not compared with v1.9.0; a
+    weight reported for an undeployed setup with a request; "a newer database is refused" rests on
+    the older store test). In the final report.
+11. "Automation:" before the service's message in the admin's request table: owner's call.
+Not verified: Linux or Windows browsers, Firefox or Safari, a real screen reader, events against
+v1.9.0. Tasks 20b and 22 started side by side; 21 follows 20b (both use the e2e stack's ports).
+
+## 2026-12-31 Task 22 (the other documents): done, to be verified by 23
+
+Five documents written, with `path:line` evidence; `./ci.sh` exit 0. The orchestrator recorded its ten
+rows as D150 to D159 (all REVIEW: the owner has seen none), and the 17 spec-source edits as D160,
+which points to the exact text in the task's RESULT.md. Its finding 1 was right: the orchestrator's
+rows D145 to D149 had three cells where the table has five; repaired (the same content, split into
+Decision, Why and By). Other findings: the design says `200` where the hook takes any 2xx (to task
+21); older gaps left alone (`docs/deploying.md` has no upgrade entries for v1.8.0 and v1.9.0; the
+README's out-of-scope list still names the manager role); the upgrade entry and `docs/progress.md`
+need the version number at release; the headers of the design and the requirements still say the
+feature is not built; one branch of the admin page can no longer run after D147 (harmless).
+
+## 2026-12-31 Task 20b (six small findings of 20): done, to be verified by 23
+
+No product code changed. `./ci.sh` exit 0; 1020 Go tests, 897 UI tests (two new). Finding 2: two UI
+cases pin Deploy to `can_deploy`, red under the verifier's break. 3: `E2E_STEPS` alone ends non-zero
+and says why; with `E2E_PART_RUN=1` it passes and prints "PART RUN"; `steps.json` records it. 4: D1
+asserts the button texts (only free rows are exercised in a D1-only run). 7: the v190 test's read has
+the busy timeout; 1400 runs clean, 1 SQLITE_BUSY in 1200 without it. 9: `UX.md` 9.3, 9.6 and the
+calls line of 10.6 amended; the test dialog still shows the refusal's text to the admin who sent it,
+as D147 says. 12: the example build value is `1.2.3`; the same shape remains in the e2e sample-form
+scenario and two design documents, which carry the owner's sample by design. Left: `e2e/README.md:77`
+needs `E2E_PART_RUN=1` in its example; given to task 21. Task 21 started.
+
+## 2026-12-31 Task 21 (the integration guide): done, to be verified by 23
+
+`docs/integrating.md` has a sixth job, "Carry out deployment requests" (`#carry-out-deployment-requests`;
+`#the-five-jobs` became `#the-six-jobs`, linked from nowhere else); the old rules for a service that
+deploys on `hold.acquired` are replaced. 19 examples run on a fresh stack on the alternative ports,
+commands and raw output in `examples/`. The one example in `e2e/README.md` corrected. `./ci.sh` exit 0.
+Findings: (1) `e2e/integration-stack.sh` ignores the `E2E_*_PORT` variables and, run directly, would
+bind 8080 and 8081 and sign in to whatever answers on 8080; older than this job; the agent ran a copy
+with the ports overridden (`examples/stack.sh`). Briefs 23 and 24 now forbid running the script
+directly. A fix to the script is outside the plan: put to the owner. (2) The design says `200` where
+the code takes any 2xx, and shows a shorter `hold` than the code sends. (3) A status report whose
+body is not a JSON object gets an error that shows a Go type name (cosmetic; for verifier 23).
+Verification 23 started; 24 follows it (23 makes temporary breaks in the tree, and 24 builds from it).
+
+## 2026-12-31: verification 23 passed; 20b, 21 and 22 verified and committed; 24 started
+
+Verification 23 (fable, fresh): **DEP-26 met; 20b pass.** A service it wrote from `docs/integrating.md`
+alone, before reading any code, carried a deploy request to "succeeded" twice (by the due event, by the
+read) and handled a change, a cancel, a test request and an undeploy with release. Every list in the six
+documents and every lettered point of D150 to D159 is true of the code. Run by it: `./ci.sh` exit 0
+(43 targets); bazel uncached 43 of 43; Go 1020 tests, 2526 subtests; UI 897 tests; `e2e/run.sh
+integration` on the alternative ports 36 steps ok; the 19 examples all match. Both deliberate breaks red.
+Nine findings, none blocking: the guide is silent on the answer to a bad signature, the heading of
+rule 1 is looser than its body, the 409 "not known yet" before the first poll is not mentioned; the
+other documents link to the guide's file and not to `#carry-out-deployment-requests`; no document warns
+that `e2e/integration-stack.sh` ignores the port variables; a `due` event appears sendable twice after a
+failed commit (inference, read only; harmless to a service that follows the guide); the Go type name in
+a validation text is cosmetic and older than this job; the design's `200` and four-field `hold` are
+shorter than the code. Not verified by 23: v1.9.0 refusing the upgraded database (read only); the cases
+task 21 read and did not run; `e2e/run.sh both`. None of the nine is fixed: they go to the owner in the
+final report as small follow-ups, since each is a wording change to a verified document or outside the
+plan. Decided by the orchestrator: commit 20b, 21, 22 and the decision rows D145 to D160 now; the
+examples and the verifier's service stay untracked as evidence, as with earlier tasks. Task 24 (the
+owner's local server) started on opus.

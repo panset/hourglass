@@ -225,6 +225,15 @@ describe("DEP-14 the row follows the table", () => {
     }
   });
 
+  it.each([
+    { name: "no request", r: null },
+    { name: "a success no poll has confirmed", r: request({ phase: "succeeded" }) },
+  ])("DEP-14 Deploy follows the server's can_deploy, not the page's own state: $name", async ({ r }) => {
+    mockApi(routes({ "GET /api/v1/setups": list(held(can(false, false, r))) })); // not deployed, no open request
+    mount();
+    expect(rowButtons(await row("lab-03"))).toEqual(["Transfer", "Release"]);
+  });
+
   it("DEP-14 a success shows nothing only once it is confirmed, whatever the setup reads", () => {
     expect(statusLines(request({ phase: "succeeded" }))).toHaveLength(2);
     expect(statusLines(request({ phase: "succeeded", confirmed: true }))).toEqual([]);
