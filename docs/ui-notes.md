@@ -264,6 +264,47 @@ Who sees what. The navigation is decided from the session's roles alone (`landin
 
 One stated exception to UI-1 (the UI never computes money): the two preview lines in the Assign and Take back dialogs ("Priya N. will have 111.0 tokens left", "Your team tokens will be 450.0") add the amount being typed to an API figure for display only (`previewAfter`); nothing is sent. The Users confirmation texts and every other figure are API fields.
 
+## Automated deployment, the holder's side (`/setups`, `/usage`)
+
+Design: `docs/design/deployment-requests.md`, section H; the wording and every state are in `.orchestrator/deployment-requests/tasks/02-ux-design/UX.md`. The UI calls the customer's integration service **automation**, never anything else. The admin's side is the [next section](#automated-deployment-the-admins-side-adminautomation).
+
+Who sees what. The page works nothing out: a setup carries `automation` only for its holder (or, on a free setup, for someone who may acquire and deploy it), and `can_deploy`, `can_undeploy`, `can_change` and `can_cancel` decide each button. Without `automation` the row, the dialogs and the requests of both pages are what they were.
+
+**The Setups row.** Deploy or Undeploy stands before Transfer and Release. Under the badge up to three lines say where the latest request stands (`DeploymentStatus.tsx`). They are one button that opens the details with focus on "Deployment"; the cost button opens the same dialog with focus on "Price". From the first response with `automation` the columns are 224 (State), 264 (Held by), 176 and 320 px (actions), and Setup, which takes the rest, cuts a name at 144 px.
+
+**The details dialog.** A section "Deployment" between Price and Holder, only when the hold has a request: Request, Status (a badge, read out when it changes), the times, what automation said, who cancelled it and the reason an admin gave, then the answers under the labels they were submitted with, and one sentence on what to expect. Phase, message and time come with the list; the answers come from `GET /deployment-requests/{id}`, read again only when the phase or the update time changes. A secret reads "Given" or "Automation's default". This dialog has actions in its footer: Change, Cancel deployment (Cancel undeploy), Deploy again (Undeploy again). Each closes the details and opens its own dialog; dismissing that one comes back to the button, finishing it goes to the page.
+
+**Deploy, Change, Undeploy.** One frame and one set of outcomes (`requestDialog.tsx`). A form dialog: the backdrop and Enter do nothing. Change is the Deploy or Undeploy dialog filled with the request's answers and time, and sends a new request that replaces the old one. Secrets are always empty there: Hourglass did not keep them. Every secret field is masked, with a "Show" button. Answers live in the open dialog only and are gone when it closes. When the answer to a submit is lost, no text claims that nothing was requested. Undeploy has a red button and the option "Release lab-12 when it is deleted", not ticked, with a sentence under it that says what the choice costs.
+
+**Transfer.** While the hold has an open request, the owner's dialog says in an amber alert what accepting the offer does to it. The recipient's dialog says nothing.
+
+**Release** (`useRelease.tsx`, the same on Setups and My usage):
+- With no open request shown it is sent at once, with no read before it.
+- With one shown, whatever it is, the page's own list is read again first. When that read fails, or the hold is gone from it, nothing is released and the page says so.
+- While a deploy is due (starting or overdue) or in progress in that answer, it asks "Release lab-05?" with the focus on "Keep it". In every other state it releases.
+- The toast says what became of the request.
+
+**My usage** has no new action and no status text. The badge of an undeployed hold follows the rule of Setups (`openRequest.ts`): "Acquired · deploying" as ever while the feature is not available and no request is open; otherwise "Acquired", and "Acquired · deploying" only while a deploy is due or in progress.
+
+A refresh announces nothing on these pages, with one exception: a change of phase of the viewer's own request ("lab-05: deploy in progress.").
+
+## Automated deployment, the admin's side (`/admin/automation`)
+
+One entry in the navigation, "Automation", between Settings and Service accounts (D149). The form editor is at `/admin/automation/form`, opened from the page and not in the navigation. The page is read again every 60 seconds; a refresh does not touch a radio, a filter or a text being typed.
+
+**The page.** Cards from top to bottom; one that has nothing to say is not drawn.
+- **Who can use automated deployment**: the radios Off, Testing and On for everyone, and Apply. Testing and On are disabled while the form or the receiver is missing. A confirmation opens before a change to On, and before going back from On to Testing or Off; Off to Testing asks nothing. With the setting not Off and no receiver in the config file, a warning says that nobody can use it.
+- **Checklist**: Form, Receiver, Service account and Test request, each with its state in words and what to do when it is missing. "Deployment reports" is added only when no provider is configured.
+- **Requests**: every open request and the last result of each setup (D146). Columns Setup, Held by, Request, Status, Time and one action; sorted by status with Overdue and Failed on top; a filter box only above 10 rows. The action is "Cancel request" for a scheduled request and "Close request" for one that is starting or in progress. Both need a reason, which the holder sees. While the setting is Off the card is there only when it has rows.
+- **Testers**: hidden while the setting is On.
+- **Latest calls**: the last 20, with "Refused" and never the service's text (D147). Hidden while Off when there are none.
+
+**The form editor.** A table of the fields (Field, Type, Required, Shown) with Up, Down and Edit on each row, and Preview, "Send a test request" and "Save form". The field dialog derives the key from the label. It offers no Required for a secret, because a blank one means automation's default. "Show this field" is Always, or Only when another field has one of the ticked values. A save that another admin's save came before is refused with a banner that offers "Load the saved form". Leaving with unsaved changes by a link in the page asks first; the browser's Back button does not.
+
+**Preview and the test request** use the same field component as the developer's Deploy dialog (`components/DeploymentForm.tsx`), the masked secret with "Show" included. A test request needs a saved form and a receiver, and is disabled while the form has unsaved changes.
+
+**Service accounts** lists seven scopes; `deployment_requests:read` and `deployment_requests:write` are the last two.
+
 ## Differences from the spec
 
 Wireframe shows, spec does not ask for (or says differently):

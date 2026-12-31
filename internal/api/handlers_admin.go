@@ -44,6 +44,7 @@ import (
 //	user.manager      POST teams/{id}/members, PUT users/{id}/manager (handlers_team.go)
 //	team.assignment, team.takeback, team.monthly_tokens  written by internal/ledger
 //	hold.force_release  written by internal/holds
+//	automation.form_replace  PUT automation/form (handlers_automation.go)
 
 // ---- users ----
 

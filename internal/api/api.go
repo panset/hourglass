@@ -12,6 +12,8 @@
 //	preapproval.go           the pre-approval admin routes and the sign-in approval step
 //	handlers_service.go      the service-account admin routes
 //	handlers_integration.go  the /api/v1/integration/ routes (service tokens)
+//	handlers_automation.go   the admin routes of automated deployment
+//	handlers_deployments.go  a holder's deployment requests
 //	health.go                GET /healthz
 //	branding.go              the public branding routes (name, logo, icons)
 //
@@ -30,6 +32,7 @@ import (
 	"github.com/panset/hourglass/internal/auth"
 	"github.com/panset/hourglass/internal/branding"
 	"github.com/panset/hourglass/internal/collector"
+	"github.com/panset/hourglass/internal/deployments"
 	"github.com/panset/hourglass/internal/events"
 	"github.com/panset/hourglass/internal/holds"
 	"github.com/panset/hourglass/internal/ledger"
@@ -73,6 +76,9 @@ type Deps struct {
 	// Preapprovals is the sign-in approval step; the list route reads its
 	// file overlay. Nil means no file entries.
 	Preapprovals *Preapprover
+	// Deployments calls the integration service that answers deployment
+	// requests. Nil means no receiver is configured.
+	Deployments *deployments.Service
 	// Branding is the product name and images the branding routes serve
 	// (docs/design/branding.md). Nil means the built-in set.
 	Branding *branding.Set
@@ -124,6 +130,10 @@ func build(d Deps) (http.Handler, *registrar) {
 	if d.Branding == nil {
 		d.Branding = branding.Default()
 	}
+	if d.Deployments == nil {
+		d.Deployments = deployments.New(deployments.Deps{Store: d.Store, Clock: d.Clock, Logger: d.Logger})
+	}
+	connectDeployments(d)
 	a := &API{d: d, reported: reported.New(d.Store, d.Clock)}
 	reg := &registrar{mux: http.NewServeMux()}
 	d.Auth.Register(reg.register)
@@ -247,8 +257,25 @@ func (a *API) handlers() map[string]http.HandlerFunc {
 		"reportDeployments":   a.reportDeployments,
 		"getIntegrationState": a.getIntegrationState,
 		"serviceReleaseHold":  a.serviceReleaseHold,
+
+		"listOpenDeploymentRequests": a.listOpenDeploymentRequests,
+		"reportDeploymentStatus":     a.reportDeploymentStatus,
 		// handlers_weights.go
 		"reportWeights": a.reportWeights,
+		// handlers_automation.go
+		"getAutomation":          a.getAutomation,
+		"setAutomationMode":      a.setAutomationMode,
+		"addAutomationTester":    a.addAutomationTester,
+		"removeAutomationTester": a.removeAutomationTester,
+		"getAutomationForm":      a.getAutomationForm,
+		"replaceAutomationForm":  a.replaceAutomationForm,
+		"sendTestRequest":        a.sendTestRequest,
+		"listAutomationRequests": a.listAutomationRequests,
+		// handlers_deployments.go
+		"getDeploymentForm":       a.getDeploymentForm,
+		"createDeploymentRequest": a.createDeploymentRequest,
+		"getDeploymentRequest":    a.getDeploymentRequest,
+		"cancelDeploymentRequest": a.cancelDeploymentRequest,
 	}
 }
 

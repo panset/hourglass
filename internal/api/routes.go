@@ -67,6 +67,11 @@ var routes = []Route{
 	{"GET", "/api/v1/holds/{id}/transfer-recipients", AccessRole, "listTransferRecipients", ""},
 	{"POST", "/api/v1/holds/{id}/transfer", AccessRole, "transferHold", ""},
 	{"POST", "/api/v1/holds/{id}/release", AccessRole, "releaseHold", ""},
+	// Deployment requests of a hold (docs/design/deployment-requests.md, G).
+	{"GET", "/api/v1/deployment-form", AccessRole, "getDeploymentForm", ""},
+	{"POST", "/api/v1/setups/{id}/deployment-requests", AccessRole, "createDeploymentRequest", ""},
+	{"GET", "/api/v1/deployment-requests/{id}", AccessRole, "getDeploymentRequest", ""},
+	{"POST", "/api/v1/deployment-requests/{id}/cancel", AccessRole, "cancelDeploymentRequest", ""},
 	// Manager roles (docs/design/manager-roles.md): a manager's own team.
 	{"GET", "/api/v1/team", AccessManager, "getTeam", ""},
 	{"GET", "/api/v1/team/ledger", AccessManager, "listTeamLedger", ""},
@@ -103,12 +108,23 @@ var routes = []Route{
 	{"POST", "/api/v1/admin/service-accounts/{id}/tokens", AccessAdmin, "issueServiceToken", ""},
 	{"DELETE", "/api/v1/admin/service-accounts/{id}/tokens/{tokenId}", AccessAdmin, "revokeServiceToken", ""},
 	{"DELETE", "/api/v1/admin/service-accounts/{id}", AccessAdmin, "deleteServiceAccount", ""},
+	// Automated deployment requests, admin side (docs/design/deployment-requests.md, G).
+	{"GET", "/api/v1/admin/automation", AccessAdmin, "getAutomation", ""},
+	{"PUT", "/api/v1/admin/automation/mode", AccessAdmin, "setAutomationMode", ""},
+	{"POST", "/api/v1/admin/automation/testers", AccessAdmin, "addAutomationTester", ""},
+	{"DELETE", "/api/v1/admin/automation/testers/{id}", AccessAdmin, "removeAutomationTester", ""},
+	{"GET", "/api/v1/admin/automation/form", AccessAdmin, "getAutomationForm", ""},
+	{"PUT", "/api/v1/admin/automation/form", AccessAdmin, "replaceAutomationForm", ""},
+	{"POST", "/api/v1/admin/automation/test-request", AccessAdmin, "sendTestRequest", ""},
+	{"GET", "/api/v1/admin/automation/requests", AccessAdmin, "listAutomationRequests", ""},
 	// Integration routes: a service token with the scope, nothing else (SVC-1 to SVC-3).
 	{"PUT", "/api/v1/integration/pressure", AccessService, "reportPressure", auth.ScopePressureWrite},
 	{"PUT", "/api/v1/integration/deployments", AccessService, "reportDeployments", auth.ScopeDeploymentsWrite},
 	{"GET", "/api/v1/integration/state", AccessService, "getIntegrationState", auth.ScopeStateRead},
 	{"POST", "/api/v1/integration/holds/{id}/release", AccessService, "serviceReleaseHold", auth.ScopeHoldsRelease},
 	{"PUT", "/api/v1/integration/weights", AccessService, "reportWeights", auth.ScopeWeightsWrite},
+	{"GET", "/api/v1/integration/deployment-requests", AccessService, "listOpenDeploymentRequests", auth.ScopeDeploymentRequestsRead},
+	{"POST", "/api/v1/integration/deployment-requests/{id}/status", AccessService, "reportDeploymentStatus", auth.ScopeDeploymentRequestsWrite},
 }
 
 // Routes returns a copy of the route table.

@@ -2,10 +2,10 @@
 import type { HTMLAttributes } from "react";
 import styles from "./Badge.module.css";
 
-export type BadgeTone = "blue" | "green" | "grey" | "amber";
+export type BadgeTone = "blue" | "green" | "grey" | "amber" | "red";
 
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
-  /** blue: Deployed; green: Free/Enabled; grey: Acquired/Disabled; amber: pressure. */
+  /** blue: Deployed; green: Free/Enabled; grey: Acquired/Disabled; amber: pressure, needs attention; red: failed. */
   tone?: BadgeTone;
 }
 

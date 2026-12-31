@@ -10,7 +10,7 @@ const out = process.env.E2E_OUT ?? path.resolve(__dirname, "..", "out", mode);
 export default defineConfig({
   testDir: "./tests",
   outputDir: path.join(out, "test-results"),
-  timeout: 40 * 60_000,
+  timeout: 60 * 60_000, // the integration scenario takes over half an hour
   workers: 1,
   fullyParallel: false,
   retries: 0,

@@ -10,6 +10,8 @@ Hourglass is an open-source token-management framework for shared lab setups. It
 
 **Reported weights.** A customer's service can report a weight per setup, so that the price of a setup follows what the setup currently reserves and comes down when it shrinks. It is off until an admin turns it on with a minimum and a maximum. Hourglass applies a valid report within those limits, records on every charge where the weight came from, shows the weight and its source wherever a price is explained (the Setups list shows the price and marks a reported or pinned weight; the weight itself is in the setup's details), and falls back to the rate rules, without failing a poll, whenever no valid report exists. An admin can pin one setup's weight. See [docs/integrating.md](docs/integrating.md#report-weights) and [docs/deploying.md](docs/deploying.md#reported-weights).
 
+**Automated deployment requests.** A developer can ask, from the Setups page, for a setup they hold to be deployed or undeployed, now or at a set time. An admin writes the form the developer fills in. Hourglass checks the answers, passes the request to your own service through a webhook, and shows how it goes; the service does the work. Passwords typed in the form are passed on and never stored. The feature is off until an admin turns it on, for named testers first or for everyone. See [docs/deploying.md](docs/deploying.md#automated-deployment-requests) and [docs/integrating.md](docs/integrating.md#carry-out-deployment-requests).
+
 **Status: v1, tested against a simulator.** All vSphere code is built and tested against mocks and the govmomi simulator. It has not been run against a real vCenter, and the first run needs the [checklist](docs/deploying.md#first-run-checklist-against-a-real-vcenter). Hourglass runs as one process with one SQLite file and has no high availability.
 
 ## Quick start with Docker and Bazel
@@ -154,12 +156,13 @@ The prerequisites and what CI enforces are in [CONTRIBUTING.md](CONTRIBUTING.md)
 The integration API is for a lab that already has its own tooling. A customer's own service reports what is deployed and how contended the lab is over a token-authenticated HTTP API, and receives webhooks when a hold is acquired or released, with no Go required. [docs/integrating.md](docs/integrating.md) walks through it.
 
 - [docs/deploying.md](docs/deploying.md): bundled and split mode, images, configuration reference, branding (your own name, logo and icons), OIDC, pre-approving SSO users, vSphere, backup, metrics, upgrade, data retention.
-- [docs/integrating.md](docs/integrating.md): connect an existing lab stack without writing Go. Your service reports what is deployed and how contended the lab is over a token-authenticated HTTP API, and receives webhooks for acquire and release.
-- [docs/extending.md](docs/extending.md): the four interfaces, events, hooks, building your own binary.
+- [docs/integrating.md](docs/integrating.md): connect an existing lab stack without writing Go. Your service reports what is deployed and how contended the lab is over a token-authenticated HTTP API, and receives webhooks for acquire and release. It can also take [deployment requests](docs/integrating.md#carry-out-deployment-requests) from developers.
+- [docs/integrating-with-an-ai-agent.md](docs/integrating-with-an-ai-agent.md): instructions to hand to your own AI coding agent, which then connects your service's deploy and undeploy logic to deployment requests.
+- [docs/extending.md](docs/extending.md): the four interfaces, events, hooks, receiving deployment requests, building your own binary.
 - [CONTRIBUTING.md](CONTRIBUTING.md): building, testing and the rules CI enforces.
 - [docs/SPEC.md](docs/SPEC.md): the functional specification. [docs/decisions.md](docs/decisions.md) records choices where the spec is silent, and [docs/progress.md](docs/progress.md) records what is finished.
 
-Out of scope for v1: deploying or deleting VMs (automation belongs in a hook), the manager role and team budgets, user labels with allowance rules, per-selector hold limits, a configurable period length, notifications, queues and reservations, and token transfers between users.
+Out of scope for v1: deploying or deleting VMs (Hourglass passes [deployment requests](docs/deploying.md#automated-deployment-requests) to your own service and never touches the infrastructure itself), the manager role and team budgets, user labels with allowance rules, per-selector hold limits, a configurable period length, notifications, queues and reservations, and token transfers between users.
 
 ## License
 

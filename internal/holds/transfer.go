@@ -157,6 +157,7 @@ func (s *Service) acceptTransfer(ctx context.Context, actor, id, version int64) 
 	}
 
 	var now time.Time
+	var ended []hourglass.Event
 	err := s.d.Store.Tx(ctx, func(tx *store.Tx) error {
 		if err := check(tx); err != nil {
 			return err
@@ -167,7 +168,15 @@ func (s *Service) acceptTransfer(ctx context.Context, actor, id, version int64) 
 		if err := tx.ReleaseHold(ctx, id, &prev.UserID, "Ownership transferred", now); err != nil {
 			return err
 		}
-		var err error
+		// An open deployment request was the previous holder's, with their
+		// answers. It ends with their hold (DEP-20).
+		old, err := tx.GetHold(ctx, id)
+		if err != nil {
+			return err
+		}
+		if ended, err = s.endRequests(ctx, tx, old, store.DeploymentEndHoldTransferred, now); err != nil {
+			return err
+		}
 		next, err = tx.ContinueHold(ctx, prev, actor, now)
 		if err != nil {
 			return err
@@ -183,6 +192,7 @@ func (s *Service) acceptTransfer(ctx context.Context, actor, id, version int64) 
 	if err != nil {
 		return err
 	}
+	s.emitAll(ended)
 	s.emit(hourglass.Event{Type: hourglass.EventHoldTransferred, Time: now, User: user, Setup: setup,
 		Hold: hgHold(next, setup.Name), Data: map[string]any{"previous_hold_id": id, "previous_user_id": prev.UserID}})
 	return nil

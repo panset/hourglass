@@ -5,6 +5,7 @@ import type { components } from "../../api/schema.gen";
 import { Alert, Button, Modal, useToast } from "../../components";
 import { formatRate } from "../../lib/format";
 import type { Hold, Setup } from "../usage/holdApi";
+import { openRequestOfSetup, transferNote } from "./openRequest";
 import { RecipientInput } from "./RecipientInput";
 import styles from "./setups.module.css";
 
@@ -16,17 +17,18 @@ export interface TransferSelection {
 }
 
 interface ActionsProps {
+  holdId: number;
   pending: boolean;
   disabled: boolean;
   onTransfer: () => void;
   onRelease: () => void;
 }
 
-export function OwnerActions({ pending, disabled, onTransfer, onRelease }: ActionsProps) {
+export function OwnerActions({ holdId, pending, disabled, onTransfer, onRelease }: ActionsProps) {
   return (
     <span className={styles.ownerActions}>
       <Button disabled={disabled} onClick={onTransfer}>{pending ? "Transfer pending" : "Transfer"}</Button>
-      <Button disabled={disabled} onClick={onRelease}>Release</Button>
+      <Button disabled={disabled} data-release={holdId} onClick={onRelease}>Release</Button>
     </span>
   );
 }
@@ -56,6 +58,8 @@ export function TransferDialog({ setup, hold, block, onClose, reload }: Props) {
   const holdId = "hold_id" in holder ? holder.hold_id : holder.id;
   const incoming = setup?.holder?.transfer_offered;
   const offering = !incoming && !holder.transfer_to;
+  // Only the owner reads of the request: the recipient's dialog says nothing about it.
+  const request = incoming ? undefined : setup ? openRequestOfSetup(setup) : hold?.open_request;
   const cost = setup?.cost_per_hour_tokens;
   const validEmail = /^[^\s@]+@[^\s@]+$/.test(email.trim());
 
@@ -124,6 +128,7 @@ export function TransferDialog({ setup, hold, block, onClose, reload }: Props) {
             </form>
           ) : <p>Waiting for {holder.transfer_to} to accept.</p>}
           <p>You keep the setup and its charges until the recipient accepts on the Setups page. No teardown is needed.</p>
+          {request && name ? <Alert tone="warning">{transferNote(name, request)}</Alert> : null}
         </>
       )}
       {error ? <Alert tone="error">{error}</Alert> : null}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/panset/hourglass/internal/api/apierr"
 	"github.com/panset/hourglass/internal/auth"
+	"github.com/panset/hourglass/internal/settings"
 	"github.com/panset/hourglass/internal/store"
 )
 
@@ -294,6 +295,10 @@ var probeOps = map[string]bool{
 	"reportWeights": true, "getTeam": true, "listTeamLedger": true, "createTeamAssignment": true,
 	"createTeamTakeback": true, "setUserManager": true, "listAdminTeams": true, "listAdminTeamLedger": true,
 	"addTeamMembers": true, "setTeamMonthlyTokens": true,
+	"getAutomationForm": true, "replaceAutomationForm": true, "sendTestRequest": true,
+	"getAutomation": true, "setAutomationMode": true, "addAutomationTester": true, "removeAutomationTester": true, "listAutomationRequests": true,
+	"getDeploymentForm": true, "createDeploymentRequest": true, "getDeploymentRequest": true, "cancelDeploymentRequest": true,
+	"listOpenDeploymentRequests": true, "reportDeploymentStatus": true,
 }
 
 const permSettingsBody = `{"default_weight":1,"display_label_keys":["tier"],` +
@@ -402,6 +407,58 @@ func (f *permFix) probe(op string, a permActor, mode probeMode) permProbe {
 		return permProbe{method: "GET", path: "/api/v1/admin/rules"}
 	case "replaceRules":
 		return permProbe{method: "PUT", path: "/api/v1/admin/rules", body: `{"rules":[]}`}
+	case "getAutomation":
+		return permProbe{method: "GET", path: "/api/v1/admin/automation"}
+	case "setAutomationMode": // off: anything else needs a saved form
+		return permProbe{method: "PUT", path: "/api/v1/admin/automation/mode", body: `{"mode":"off"}`}
+	case "addAutomationTester":
+		u := f.newUser(fmt.Sprintf("tester-%d", f.uniq()), store.StatusActive, store.RoleDeveloper).user
+		return permProbe{method: "POST", path: "/api/v1/admin/automation/testers", body: `{"email":"` + u.Email + `"}`}
+	case "removeAutomationTester":
+		u := f.newUser(fmt.Sprintf("tester-%d", f.uniq()), store.StatusActive, store.RoleDeveloper).user
+		if err := f.st.AddDeploymentTester(context.Background(), u.ID, nil, f.clk.Now()); err != nil {
+			f.t.Fatal(err)
+		}
+		return permProbe{method: "DELETE", path: "/api/v1/admin/automation/testers/" + id(u.ID)}
+	case "listAutomationRequests": // the victim has an open one
+		f.newDeploymentRequest(f.victim.user.ID)
+		return permProbe{method: "GET", path: "/api/v1/admin/automation/requests"}
+	case "getAutomationForm":
+		return permProbe{method: "GET", path: "/api/v1/admin/automation/form"}
+	case "replaceAutomationForm":
+		saved, err := f.st.GetDeploymentForm(context.Background()) // a save names the revision it was made from
+		if err != nil && !isNotFound(err) {
+			f.t.Fatal(err)
+		}
+		return permProbe{method: "PUT", path: "/api/v1/admin/automation/form", body: fmt.Sprintf(`{"revision":%d,"fields":[]}`, saved.Revision)}
+	case "sendTestRequest":
+		if _, err := f.st.GetDeploymentForm(context.Background()); isNotFound(err) { // it needs a saved form
+			if _, err := f.st.SaveDeploymentForm(context.Background(), 1, `{"fields":[]}`, nil, f.clk.Now()); err != nil {
+				f.t.Fatal(err)
+			}
+		}
+		return permProbe{method: "POST", path: "/api/v1/admin/automation/test-request", body: `{"answers":{}}`}
+	case "getDeploymentForm":
+		f.deploymentsOn()
+		return permProbe{method: "GET", path: "/api/v1/deployment-form"}
+	case "createDeploymentRequest": // on the actor's own hold, or on the victim's
+		revision := f.deploymentsOn()
+		h, err := f.st.GetHold(context.Background(), f.newHold(f.holderFor(a)))
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		return permProbe{method: "POST", path: "/api/v1/setups/" + id(h.SetupID) + "/deployment-requests",
+			body: fmt.Sprintf(`{"action":"deploy","hold_id":%d,"form_revision":%d,"answers":{}}`, h.ID, revision)}
+	case "getDeploymentRequest":
+		f.deploymentsOn()
+		return permProbe{method: "GET", path: "/api/v1/deployment-requests/" + id(f.newDeploymentRequest(f.holderFor(a)))}
+	case "cancelDeploymentRequest":
+		f.deploymentsOn()
+		p := permProbe{method: "POST", path: "/api/v1/deployment-requests/" + id(f.newDeploymentRequest(f.holderFor(a))) + "/cancel"}
+		if a.localAdmin {
+			p.body = `{"reason":"permissions test"}`
+		}
+		return p
 	case "getSettings":
 		return permProbe{method: "GET", path: "/api/v1/admin/settings"}
 	case "updateSettings":
@@ -435,6 +492,21 @@ func (f *permFix) probe(op string, a permActor, mode probeMode) permProbe {
 	case "serviceReleaseHold":
 		return permProbe{method: "POST", path: "/api/v1/integration/holds/" + id(f.victimHold()) + "/release",
 			body: `{"reason":"permissions test"}`, scope: auth.ScopeHoldsRelease}
+	case "listOpenDeploymentRequests":
+		f.deploymentsOn()
+		f.newDeploymentRequest(f.victim.user.ID)
+		return permProbe{method: "GET", path: "/api/v1/integration/deployment-requests", scope: auth.ScopeDeploymentRequestsRead}
+	case "reportDeploymentStatus":
+		f.deploymentsOn()
+		reqID := f.newDeploymentRequest(f.victim.user.ID)
+		if err := f.st.Tx(context.Background(), func(tx *store.Tx) error { // the hour has passed: it is due
+			_, err := tx.MakeDeploymentRequestsDue(context.Background(), f.clk.Now().Add(time.Hour))
+			return err
+		}); err != nil {
+			f.t.Fatal(err)
+		}
+		return permProbe{method: "POST", path: "/api/v1/integration/deployment-requests/" + id(reqID) + "/status",
+			body: `{"phase":"in_progress"}`, scope: auth.ScopeDeploymentRequestsWrite}
 	case "reportWeights":
 		return permProbe{method: "PUT", path: "/api/v1/integration/weights", body: `{"weights":[]}`, scope: auth.ScopeWeightsWrite}
 	// Manager roles: a manager actor gets a fresh team member and team tokens,
@@ -468,6 +540,56 @@ func (f *permFix) probe(op string, a permActor, mode probeMode) permProbe {
 	}
 	f.t.Fatalf("no probe for operation %q", op)
 	return permProbe{}
+}
+
+// deploymentsOn turns automated deployment on for everyone, with an empty form
+// and a poll that reports nothing, and returns the form's revision.
+func (f *permFix) deploymentsOn() int64 {
+	f.t.Helper()
+	ctx := context.Background()
+	form, err := f.st.GetDeploymentForm(ctx)
+	if isNotFound(err) {
+		form, err = f.st.SaveDeploymentForm(ctx, 1, `{"fields":[]}`, nil, f.clk.Now())
+	}
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := f.st.PutSetting(ctx, settings.KeyAutomatedDeployment, `"on"`, nil, f.clk.Now()); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := f.col.RunOnce(ctx); err != nil {
+		f.t.Fatal(err)
+	}
+	return form.Revision
+}
+
+// holderFor is the actor when it can hold a setup, the victim otherwise.
+func (f *permFix) holderFor(a permActor) int64 {
+	if a.acquirer() {
+		return a.s.user.ID
+	}
+	return f.victim.user.ID
+}
+
+// newDeploymentRequest stores a scheduled request on a fresh hold of the user.
+func (f *permFix) newDeploymentRequest(userID int64) int64 {
+	f.t.Helper()
+	ctx := context.Background()
+	h, err := f.st.GetHold(ctx, f.newHold(userID))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	id, err := f.st.NextDeploymentRequestID(ctx)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	at := f.clk.Now().Add(time.Hour)
+	if err := f.st.InsertDeploymentRequest(ctx, store.DeploymentRequest{ID: id, HoldID: h.ID, SetupID: h.SetupID, UserID: userID,
+		Action: store.DeploymentUndeploy, Phase: store.DeploymentScheduled, RunAt: &at, FormatVersion: 1, FormJSON: `{"fields":[]}`,
+		AnswersJSON: `{}`, CreatedMode: "on", CreatedAt: f.clk.Now()}); err != nil {
+		f.t.Fatal(err)
+	}
+	return id
 }
 
 // teamMember returns a fresh developer in the team of a manager actor, with 2
@@ -753,6 +875,9 @@ var permExtraCover = map[string]string{
 	"serviceReleaseHold":   "TestSVC8_ (SVC-1 to SVC-3, SVC-8) and the exhaustive test",
 	// The weights report (docs/design/reported-weights.md, D3).
 	"reportWeights": "TestWGT11_ (WGT-11), TestSVC3_, TestSVC8_ and the exhaustive test",
+	// Automated deployment, the service's side (docs/design/deployment-requests.md, C3).
+	"listOpenDeploymentRequests": "TestDEP23_, TestSVC3_, TestSVC8_ and the exhaustive test",
+	"reportDeploymentStatus":     "TestDEP23_, TestSVC3_, TestSVC8_ and the exhaustive test",
 	// Branding (docs/design/branding.md, BRAND-3 to BRAND-5): public, and it
 	// holds only the product name and images.
 	"getBranding":                "TestBRAND5_ (BRAND-5) and the exhaustive test",
@@ -773,6 +898,23 @@ var permExtraCover = map[string]string{
 	"listAdminTeamLedger":  "TestMGR2_ (MGR-2) and the exhaustive test",
 	"addTeamMembers":       "TestMGR2_ (MGR-2) and the exhaustive test",
 	"setTeamMonthlyTokens": "TestMGR4_ (MGR-4) and the exhaustive test",
+	// The deployment form, admin side (docs/design/deployment-requests.md, G; DEP-2).
+	"getAutomationForm":     "TestDEP2_OnlyAnAdminReadsOrSavesTheForm and the exhaustive test",
+	"replaceAutomationForm": "TestDEP2_OnlyAnAdminReadsOrSavesTheForm and the exhaustive test",
+	// The test request (DEP-28).
+	"sendTestRequest": "TestDEP28_OnlyAnAdminSendsATestRequest and the exhaustive test",
+	// The mode, the testers and the status (DEP-1, DEP-27, DEP-29).
+	"getAutomation":          "TestDEP27_OnlyAnAdminReadsOrChangesTheSetup and the exhaustive test",
+	"setAutomationMode":      "TestDEP27_OnlyAnAdminReadsOrChangesTheSetup and the exhaustive test",
+	"addAutomationTester":    "TestDEP27_OnlyAnAdminReadsOrChangesTheSetup and the exhaustive test",
+	"removeAutomationTester": "TestDEP27_OnlyAnAdminReadsOrChangesTheSetup and the exhaustive test",
+	// Everyone's requests (DEP-16).
+	"listAutomationRequests": "TestDEP23_EveryNewRouteForEveryPrincipalInEveryMode and the exhaustive test",
+	// A holder's requests (DEP-6, DEP-12, DEP-14).
+	"getDeploymentForm":       "TestDEP2_FormChangedIsItsOwnRefusal and the exhaustive test",
+	"createDeploymentRequest": "TestDEP6_OnlyTheHolderCanAsk and the exhaustive test",
+	"getDeploymentRequest":    "TestDEP6_OnlyTheHolderAndAdminsSeeARequest and the exhaustive test",
+	"cancelDeploymentRequest": "TestDEP12_ and the exhaustive test",
 }
 
 func routeOf(t *testing.T, op string) Route {
@@ -825,6 +967,11 @@ func ruleRefusal(op string, mode probeMode, a permActor) (permDenial, bool) {
 		a.class == classDeveloper && op == "releaseHold" && mode == modeForce,
 		a.class == classManager && (op == "acquireSetup" || op == "releaseHold"):
 		return forbidden, true
+	// Automated deployment is never available to someone who cannot hold a
+	// setup (DEP-1); an admin still reads and ends any request (DEP-12).
+	case (a.localAdmin || a.class == classManager) && (op == "getDeploymentForm" || op == "createDeploymentRequest"),
+		a.class == classManager && (op == "getDeploymentRequest" || op == "cancelDeploymentRequest"):
+		return permDenial{http.StatusConflict, apierr.NotConfigured}, true
 	}
 	return permDenial{}, false
 }

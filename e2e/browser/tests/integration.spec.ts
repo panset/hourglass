@@ -21,17 +21,20 @@
 // API, a value no selector can express becomes an exact-match token applied in the browser, an invalid selector shows
 // the API's message, all also by keyboard (UI-21, UI-22); S1 the lab at 0x and S2 a higher band, with the owner's
 // screenshots of the page and the open panel (a Settings save keeps the stored display keys, UI-23); S3 the owner's
-// screenshots of the open suggestion list and of an exact-match token.
+// screenshots of the open suggestion list and of an exact-match token. Automated deployment requests
+// (docs/design/deployment-requests.md, DEP-25 and DEP-8): D1 to D14, listed in e2e/README.md.
 //
 // Driven outside the UI, as the outside world: the reporter and receiver (the customer's service), the e2e clock
-// control (to move past max_age without waiting), one Keycloak admin call (token lifetimes, as in the acceptance
+// control (to move past max_age, or to a set time, without waiting), one Keycloak admin call (token lifetimes, as in the acceptance
 // run, D34), and the admin API for three things the UI does not need to prove again or no longer offers: reading the
 // collector, audit log and settings, creating a second, scope-limited account for the negative checks (D63), and
 // storing display label keys, which no page edits since D96 (U20).
 import { expect, test, type APIResponse, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { Receiver, Reporter, type ReportedWeight } from "../reporter/reporter";
+import { Automation, Receiver, Reporter, type ReportedWeight } from "../reporter/reporter";
 
 const MODE = "integration";
 const OUT = process.env.E2E_OUT ?? path.resolve(__dirname, "..", "..", "out", MODE);
@@ -45,6 +48,8 @@ const WEBHOOK_SECRET = "dev-only-webhook-secret"; // config.integration.yaml
 const ADMIN_INITIAL = "dev-only-not-a-secret";
 const ADMIN_NEW = "dev-only-e2e-admin-password";
 const ALICE = { user: "alice", password: "dev-only-alice" };
+const BOB = { user: "bob", password: "dev-only-bob" }; // the second developer of the D steps
+const CONTAINER = "hourglass-bundled-hourglass-1"; // the server this run started (deploy/compose.bundled.yaml)
 const ACCOUNT = "lab-automation";
 const SETUP_A = "lab-03"; // weight 2 (size=large)
 const SETUP_B = "lab-04";
@@ -56,7 +61,7 @@ const POLL_WAIT = 9 * 60_000; // the first poll after startup sleeps 5 minutes (
 interface StepResult {
   id: string;
   title: string;
-  status: "pass" | "fail";
+  status: "pass" | "fail" | "skip";
   seconds: number;
   asserted: string[];
   observed: Record<string, unknown>;
@@ -78,8 +83,21 @@ async function shot(page: Page | undefined, label: string, o: { viewport?: boole
   await page.screenshot({ path: file, fullPage: !o.viewport }).catch(() => undefined);
 }
 
+/**
+ * E2E_STEPS, a regular expression over step ids, runs only those steps after I0 to I2, for work on one of them (e2e/README.md).
+ * Such a run says so at its end and in steps.json, and fails unless E2E_PART_RUN=1 says that a part is meant.
+ */
+const ONLY = process.env.E2E_STEPS ? new RegExp(process.env.E2E_STEPS) : undefined;
+const leftOut: string[] = [];
+const wanted = (id: string) => {
+  const yes = !ONLY || /^I[012]$/.test(id) || ONLY.test(id);
+  if (!yes) leftOut.push(id);
+  return yes;
+};
+
 /** Runs one step; a failure is recorded (with a screenshot) and the run goes on. */
 async function step(id: string, title: string, page: () => Page | undefined, fn: () => Promise<void>) {
+  if (!wanted(id)) return;
   const r: StepResult = { id, title, status: "pass", seconds: 0, asserted: [], observed: {} };
   current = r;
   const t0 = Date.now();
@@ -384,6 +402,18 @@ async function acquire(p: Page, setup: string) {
   await expect(p.getByText(`Acquired ${setup}.`)).toBeVisible();
 }
 
+/** A field of the deployment form as the admin makes it in the editor. */
+interface FormSpec {
+  label: string;
+  key: string;
+  type: "Text" | "Choice" | "Secret";
+  choices?: string[];
+  /** Label of the field's one preset, which it starts as. */
+  preset?: string;
+  /** Shown only for this answer to Release. */
+  onlyFor?: string;
+}
+
 // ---------------------------------------------------------------- the test
 
 test("integration: service account, reported deployments and pressure, webhooks, pending release, silence, service release", async ({ browser }) => {
@@ -398,6 +428,7 @@ test("integration: service account, reported deployments and pressure, webhooks,
   const adminCtx: BrowserContext = await browser.newContext({ baseURL: BASE });
   await aliceCtx.tracing.start({ screenshots: true, snapshots: true });
   await adminCtx.tracing.start({ screenshots: true, snapshots: true });
+  const extraContexts: BrowserContext[] = []; // closed at the end
   const alice = await aliceCtx.newPage();
   const admin = await adminCtx.newPage();
   const A = () => alice;
@@ -1469,15 +1500,684 @@ test("integration: service account, reported deployments and pressure, webhooks,
       asserted(`shots of the list open on Label keys in an empty box, and of the token ${EXACT_KEY}=${EXACT_VALUE} with size=medium in the box, ${EXACT_ON.length} setups shown and Clear filters (pricing multiplier ${list.pricing.multiplier}×)`);
       await p.getByRole("button", { name: "Clear filters" }).click();
     });
+
+    // ---- automated deployment requests (docs/design/deployment-requests.md; DEP-25, DEP-8). Last, so every step above
+    // ran with the setting off, as for a customer who never turns it on. The steps build on each other: after one that
+    // fails the rest are skipped. The form is the owner's sample form of docs/design/deployment-requests-requirements.md.
+    const DS = SETUP_A;
+    const LATEST = "Latest that passed smoke tests";
+    const FORM: FormSpec[] = [
+      { label: "Release", key: "release", type: "Choice", choices: ["5.0.4", "5.1.0", "5.1.1"] },
+      { label: "Installer build", key: "installer_build", type: "Text", preset: LATEST },
+      { label: "Product build", key: "product_build", type: "Text", preset: LATEST },
+      { label: "Form factor", key: "form_factor", type: "Choice", choices: ["small", "medium", "large", "xlarge"] },
+      { label: "Installer password", key: "installer_password", type: "Secret" },
+      { label: "Product password", key: "product_password", type: "Secret" },
+      { label: "Node count", key: "node_count", type: "Text", onlyFor: "5.1.1" },
+      { label: "Storage profile", key: "storage_profile", type: "Text", onlyFor: "5.1.1" },
+    ];
+    const ALL_KEYS = FORM.map((f) => f.key);
+    const service = new Automation(BASE, token);
+    const requestIds: number[] = []; // every request that was stored
+    const said: string[] = []; // every message the service reported or refused with: no business of the second developer
+    const say = (text: string) => (said.push(text), text);
+
+    /** What is typed as a secret in this scenario. Random, so that finding a part of one anywhere proves a leak. */
+    const secrets: { what: string; value: string; reachesTheService: boolean }[] = [];
+    const secret = (what: string, reachesTheService = true) => {
+      const part = () => crypto.randomBytes(8).toString("hex");
+      const value = `${part()}&<"${part()}`; // characters that JSON, HTML and URLs escape, each in its own way
+      secrets.push({ what, value, reachesTheService });
+      return value;
+    };
+
+    // Everything the three browsers are given from here on, to search for the secrets at the end.
+    const bobCtx = await browser.newContext({ baseURL: BASE });
+    extraContexts.push(bobCtx);
+    const bob = await bobCtx.newPage();
+    const people = { alice, admin, bob };
+    const seen: { who: string; what: string; text: string }[] = [];
+    const reading: Promise<unknown>[] = [];
+    for (const [who, p] of Object.entries(people))
+      p.on("response", (r) => {
+        const u = new URL(r.url());
+        if (u.origin !== BASE || !u.pathname.startsWith("/api/")) return;
+        const what = `${r.request().method()} ${u.pathname} ${r.status()}`;
+        reading.push(r.text().then((text) => seen.push({ who, what, text: `${JSON.stringify(r.headers())}\n${text}` }), () => undefined));
+      });
+    /** Keeps what each page shows and stores now. Only with no dialog open: an open form holds what was typed in it. */
+    const keepPages = async (when: string) => {
+      for (const [who, p] of Object.entries(people)) {
+        if (!p.url().startsWith(BASE)) continue;
+        await expect(p.getByRole("dialog"), `${who} has no dialog open after ${when}`).toHaveCount(0);
+        const stored = await p.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage, cookie: document.cookie }));
+        seen.push({ who, what: `page after ${when}`, text: [p.url(), stored, await p.content(), await p.locator("body").innerText()].join("\n") });
+      }
+    };
+
+    let broken: string | undefined;
+    const dstep = async (id: string, title: string, page: () => Page, fn: () => Promise<void>) => {
+      if (!wanted(id)) return;
+      if (broken) {
+        const error = `skipped: ${broken} failed, and this step builds on it`;
+        results.push({ id, title, status: "skip", seconds: 0, asserted: [], observed: {}, error });
+        console.log(`-- ${id} ${error}`);
+        return;
+      }
+      await step(id, title, page, async () => {
+        await fn();
+        await keepPages(id);
+      });
+      if (results.at(-1)!.status === "fail") broken = id;
+    };
+
+    const rowOf = (p: Page) => p.getByRole("table", { name: "All setups" }).getByRole("row", { name: new RegExp(DS) });
+    const stateCell = (p: Page) => rowOf(p).locator("td").nth(1);
+    const button = (p: Page, name: string) => rowOf(p).getByRole("button", { name, exact: true });
+    const dialog = (p: Page, name: string) => p.getByRole("dialog", { name, exact: true });
+    const holdOf = async (): Promise<J | undefined> => (await myHolds(alice, "active")).find((h) => h.setup_name === DS);
+    /** The other setups the scripted reporter keeps reporting: the one alice holds since U20, if she does. */
+    const others = (await myHolds(alice, "active")).filter((h) => h.setup_name !== DS).map((h) => h.setup_name as string);
+
+    /** Loads the Setups page of alice and says what the API and the row say of her hold. */
+    const aliceRow = async (badge: "Acquired" | "Acquired · deploying" | "Deployed", o: { lines?: RegExp; may?: "Deploy" | "Undeploy" }): Promise<J> => {
+      const s = setupIn(await loadSetups(alice), DS);
+      await expect(rowOf(alice)).toContainText("You");
+      const status = rowOf(alice).getByRole("button", { name: new RegExp(`Deployment details for ${DS}$`) });
+      if (o.lines) {
+        await expect(stateCell(alice)).toContainText(badge);
+        await expect(status).toHaveAccessibleName(o.lines);
+      } else {
+        await expect(stateCell(alice), "nothing stands under the badge").toHaveText(badge);
+        await expect(status).toHaveCount(0);
+      }
+      for (const a of ["Deploy", "Undeploy"]) await expect(button(alice, `${a} ${DS}`), `${a} ${o.may === a ? "is" : "is not"} offered`).toHaveCount(o.may === a ? 1 : 0);
+      await expect(button(alice, "Release")).toHaveCount(1);
+      return s;
+    };
+
+    /** The second developer: the row as it is for a setup with no request, no way to act, and no request to read. */
+    const bobSeesNothing = async (when: string, badge: "Free" | "Acquired · deploying" | "Deployed") => {
+      const s = setupIn(await loadSetups(bob), DS);
+      await expect(stateCell(bob), `bob, ${when}`).toHaveText(badge);
+      if (badge !== "Free") {
+        expect(s.automation, `bob, ${when}: what the API says of automation`).toBeUndefined();
+        await expect(rowOf(bob)).toContainText("Alice Example");
+        const opener = rowOf(bob).getByRole("button");
+        await expect(opener, `bob, ${when}: the cost is the only control of the row`).toHaveCount(1);
+        await opener.click();
+        const dlg = dialog(bob, `Details: ${DS}`);
+        expect(await dlg.locator("h3").allInnerTexts(), `bob, ${when}: sections of the details`).toEqual(["Price", "Holder", "Labels", "Raw details"]);
+        await bob.keyboard.press("Escape");
+        await expect(dlg).toHaveCount(0);
+      }
+      for (const id of requestIds) expect((await bob.request.get(`/api/v1/deployment-requests/${id}`)).status(), `bob reads request ${id}, ${when}`).toBe(404);
+      asserted(`bob, ${when}: ${DS} reads "${badge}" and nothing of the request, on the row, in the details or from the API`);
+    };
+
+    /** What a developer who does not have the feature finds: every row's name, state and buttons, and the Acquire dialog. Numbers left out. */
+    const withoutFeature = async (p: Page, who: string) => {
+      const list = await loadSetups(p);
+      expect(JSON.stringify(list), `${who}: the setups list`).not.toContain('"automation"');
+      const buttons = await p.getByRole("table", { name: "All setups" }).getByRole("button").allTextContents();
+      expect(buttons, `${who}: the buttons of the rows are read`).toContain("Acquire");
+      expect(buttons.filter((b) => /^\s*(un)?deploy\b/i.test(b)), `${who}: Deploy and Undeploy buttons`).toEqual([]);
+      const rows = await p.getByRole("table", { name: "All setups" }).evaluate((t: HTMLTableElement) =>
+        [...t.rows].map((r) => [r.cells[0]!.textContent, r.cells[1]!.textContent, ...[...r.querySelectorAll("button")].map((b) => b.textContent)].join(" | ")),
+      );
+      await p.getByRole("button", { name: `Acquire ${DS}`, exact: true }).click();
+      const dlg = dialog(p, `Acquire ${DS}?`);
+      await expect(dlg.getByRole("button")).toHaveText(["×", "Acquire", "Cancel"]);
+      const says = await dlg.innerText();
+      expect(says).not.toMatch(/automation|deploy /i);
+      await dlg.getByRole("button", { name: "Cancel" }).click();
+      const links = await p.getByRole("navigation", { name: "Main" }).getByRole("link").allInnerTexts();
+      const setup = setupIn(list, DS).id;
+      const ask = { action: "deploy", hold_id: 1, form_revision: 1, answers: {}, run_at: null };
+      for (const r of [await p.request.get("/api/v1/deployment-form"), await api(p, "POST", `/api/v1/setups/${setup}/deployment-requests`, ask)]) {
+        expect(r.status(), `${who}: ${r.url()}`).toBe(409);
+        expect((await r.json()).error.code).toBe("not_configured");
+      }
+      return JSON.stringify([rows, says, links]).replace(/\d[\d.,]*/g, "N");
+    };
+
+    /** The keys of the fields a form shows, in the order on the page. */
+    const shownKeys = (dlg: Locator) => dlg.locator("[data-answer]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.answer));
+    /** Fills in the form for release 5.1.1. A build is typed, or left at its preset; a password is typed, or left blank. */
+    const fillForm = async (dlg: Locator, o: { installerBuild?: string; installerPassword?: string; productPassword?: string }) => {
+      await dlg.getByLabel("Release", { exact: true }).selectOption("5.1.1");
+      if (o.installerBuild) {
+        const group = dlg.getByRole("radiogroup", { name: "Installer build" });
+        await group.getByRole("radio", { name: "A specific value" }).check();
+        await group.getByRole("textbox", { name: "Installer build: specific value" }).fill(o.installerBuild);
+      }
+      await dlg.getByLabel("Form factor", { exact: true }).selectOption("large");
+      if (o.installerPassword) await dlg.getByLabel("Installer password", { exact: true }).fill(o.installerPassword);
+      if (o.productPassword) await dlg.getByLabel("Product password", { exact: true }).fill(o.productPassword);
+      await dlg.getByLabel("Node count", { exact: true }).fill("3");
+      await dlg.getByLabel("Storage profile", { exact: true }).fill("standard");
+    };
+    /** The answers of `fillForm` as the service gets them. */
+    const answersFor = (o: { installerBuild?: string; installerPassword?: string; productPassword?: string }) => ({
+      release: { choice: "5.1.1" },
+      installer_build: o.installerBuild ? { text: o.installerBuild } : { preset: "latest_passed" },
+      product_build: { preset: "latest_passed" },
+      form_factor: { choice: "large" },
+      ...(o.installerPassword ? { installer_password: { secret: o.installerPassword } } : {}),
+      ...(o.productPassword ? { product_password: { secret: o.productPassword } } : {}),
+      node_count: { text: "3" },
+      storage_profile: { text: "standard" },
+    });
+    /** Compares without printing: a difference would put a password in the report. */
+    const sameAnswers = (got: unknown, want: unknown) => {
+      const sorted = (o: unknown) => JSON.stringify(Object.entries(o as object).sort(([a], [b]) => (a < b ? -1 : 1)));
+      expect(sorted(got) === sorted(want), "the service was given exactly the answers that were filled in").toBe(true);
+    };
+
+    /** A whole minute about 45 minutes after now on the server's clock, which is ahead of the browser's. */
+    const inThreeQuarters = async () => {
+      const now = Date.parse((await (await fetch(`${CLOCK}/clock`)).json()).now);
+      return new Date(Math.ceil((now + 45 * 60_000) / 60_000) * 60_000);
+    };
+    /** The value of a datetime-local input, in the zone the browser has too: that of this machine. */
+    const inputTime = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    /** "Dec 30, 08:00 PST", the product's date format with the zone named. */
+    const zoned = (d: Date) => {
+      const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+      const zone = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(d).find((x) => x.type === "timeZoneName")!.value;
+      return `${day} ${zone}`;
+    };
+    /** Moves the server's clock to `at`. The reporter speaks at once, so its last reports do not pass max_age. */
+    const clockTo = async (at: Date) => {
+      offsetS = (at.getTime() - Date.now()) / 1000;
+      expect((await fetch(`${CLOCK}/clock`, { method: "PUT", body: JSON.stringify({ offset: `${Math.round(offsetS * 1000)}ms` }) })).ok).toBeTruthy();
+      await rep.send();
+    };
+
+    /** The open request the service reads for the setup. */
+    const openRequest = async () => {
+      const { mode, requests } = await service.open();
+      expect(mode).toBe("on");
+      const r = requests.filter((x) => x.setup.name === DS);
+      expect(r, `one open request for ${DS}`).toHaveLength(1);
+      return r[0]!;
+    };
+    const latestCall = () => admin.getByRole("table", { name: "Latest calls" }).locator("tbody tr").first().locator("td");
+    const item = (name: string) => admin.getByRole("region", { name: "Checklist" }).getByRole("listitem", { name, exact: true });
+
+    let off = ""; // what bob finds while the setting is off
+
+    await dstep("D1", "with the setting off no developer sees anything new; the admin page says what is missing", A, async () => {
+      await signInSSO(bob, BOB);
+      await expect(bob.getByRole("heading", { level: 1 })).toContainText("not authorized");
+      await nav(admin, "Users");
+      const pending = admin.getByRole("listitem").filter({ hasText: "bob@example.com" });
+      await expect(pending).toBeVisible({ timeout: 90_000 });
+      await pending.getByRole("group").getByLabel("Developer").check();
+      await pending.getByRole("button", { name: /^Approve/ }).click();
+      await expect(admin.getByRole("listitem").filter({ hasText: "bob@example.com" })).toHaveCount(0);
+      off = await withoutFeature(bob, "bob");
+      await withoutFeature(alice, "alice");
+      asserted("off: neither developer has a Deploy or Undeploy button or an offer in the Acquire dialog, and the form and submit routes answer 409 not_configured");
+      expect((await svc(token, "GET", "/api/v1/integration/deployment-requests")).status, "an account from before has no new scope").toBe(403);
+      await nav(admin, "Automation");
+      await expect(item("Form")).toContainText("Missing");
+      await expect(item("Receiver")).toContainText("Ready");
+      await expect(item("Receiver")).toContainText("Hook: webhook");
+      await expect(item("Service account")).toContainText("Missing");
+      await expect(admin.getByRole("radio", { name: /^Off/ })).toBeChecked();
+      for (const m of [/^Testing/, /^On for everyone/]) await expect(admin.getByRole("radio", { name: m })).toBeDisabled();
+      await expect(admin.getByText("Save a form first.").first()).toBeVisible();
+      asserted("the Automation page: Off, the receiver of the config file is ready, the form and the service account are missing, and the setting cannot leave Off");
+    });
+
+    await dstep("D2", "the admin gives the service account the two scopes and builds the sample form in the editor", D, async () => {
+      await admin.goto("/admin/service-accounts");
+      await admin.getByRole("listitem", { name: `Service account ${ACCOUNT}` }).getByRole("button", { name: `Edit ${ACCOUNT}` }).click();
+      const ed = dialog(admin, `Edit ${ACCOUNT}`);
+      for (const s of ["read", "write"]) await ed.getByRole("checkbox", { name: new RegExp(`^deployment_requests:${s}`) }).check();
+      await ed.getByRole("button", { name: "Save changes" }).click();
+      await expect(admin.getByText(`Saved ${ACCOUNT}.`)).toBeVisible();
+      const r = await svc(token, "GET", "/api/v1/integration/deployment-requests");
+      expect(r.status).toBe(409);
+      expect(r.body.error.code).toBe("not_configured");
+      asserted("with the scopes the service reads 409 not_configured: the setting is off");
+
+      await nav(admin, "Automation");
+      await expect(item("Service account")).toContainText(`${ACCOUNT} can read requests and report on them.`);
+      await item("Form").getByRole("link", { name: "Create form" }).click();
+      await expect(admin.getByRole("heading", { name: "Deployment form" })).toBeVisible();
+      for (const f of FORM) {
+        await admin.getByRole("button", { name: "Add field", exact: true }).click();
+        const dlg = dialog(admin, "Add field");
+        await dlg.getByLabel("Label", { exact: true }).fill(f.label);
+        await expect(dlg.getByLabel("Key", { exact: true }), "the key follows the label").toHaveValue(f.key);
+        await dlg.getByLabel("Type", { exact: true }).selectOption({ label: f.type });
+        if (f.choices) await dlg.getByLabel("Choices", { exact: true }).fill(f.choices.join("\n"));
+        if (f.preset) {
+          await dlg.getByRole("button", { name: "Add preset" }).click();
+          const preset = dlg.getByRole("group", { name: "Preset 1" });
+          await preset.getByLabel("Label", { exact: true }).fill(f.preset);
+          await preset.getByLabel("Key", { exact: true }).fill("latest_passed");
+          await dlg.getByLabel("Starts as", { exact: true }).selectOption({ label: f.preset });
+        }
+        if (f.type !== "Secret") await dlg.getByRole("checkbox", { name: "Required", exact: true }).check();
+        if (f.onlyFor) {
+          await dlg.getByRole("radio", { name: "Only when another field has a value" }).check();
+          await dlg.getByLabel("Field", { exact: true }).selectOption({ label: "Release" });
+          await dlg.getByRole("group", { name: "Is any of" }).getByRole("checkbox", { name: f.onlyFor, exact: true }).check();
+        }
+        await dlg.getByRole("button", { name: "Add field", exact: true }).click();
+        await expect(dlg).toHaveCount(0);
+      }
+      const fields = admin.getByRole("table", { name: "Fields" }).locator("tbody tr");
+      await expect(fields).toHaveCount(FORM.length);
+      await admin.getByRole("button", { name: "Preview", exact: true }).click();
+      const preview = dialog(admin, "Preview: Deploy");
+      expect(await shownKeys(preview)).toEqual(ALL_KEYS.slice(0, 6));
+      await preview.getByLabel("Release", { exact: true }).selectOption("5.1.1");
+      expect(await shownKeys(preview)).toEqual(ALL_KEYS);
+      await shot(admin, "D2-preview", { viewport: true });
+      await preview.getByRole("button", { name: "Close", exact: true }).last().click();
+      await admin.getByRole("button", { name: "Save form" }).click();
+      await expect(admin.getByText("Form saved.")).toBeVisible();
+      const saved = (await json(await admin.request.get("/api/v1/admin/automation/form"), 200)) as J;
+      expect((saved.fields as J[]).map((f) => f.key)).toEqual(ALL_KEYS);
+      for (const f of (saved.fields as J[]).slice(6)) expect(f.show_when).toEqual({ field: "release", any_of: ["5.1.1"] });
+      asserted("the editor made the owner's sample form of eight fields; Preview shows Node count and Storage profile only for release 5.1.1; the form is saved in that order");
+      observe("form", saved);
+    });
+
+    await dstep("D3", "the admin sends a test request: the service is asked, marked as a test, and nothing is stored", D, async () => {
+      await nav(admin, "Automation");
+      await expect(item("Form")).toContainText("8 fields");
+      await item("Test request").getByRole("button", { name: "Send a test request" }).click();
+      const dlg = dialog(admin, "Send a test request");
+      const filled = { installerPassword: secret("installer password of the test request") };
+      await fillForm(dlg, filled);
+      await dlg.getByRole("button", { name: "Send test request" }).click();
+      await expect(dlg.getByText(/^Accepted by automation in [\d.]+ s\. Nothing was stored or deployed\.$/)).toBeVisible();
+      await dlg.getByRole("button", { name: "Close", exact: true }).last().click();
+      expect(receiver.submits).toHaveLength(1);
+      const call = receiver.submits[0]!;
+      expect([call.test, call.request.id, call.setup, call.hold, call.request.action]).toEqual([true, 0, null, null, "deploy"]);
+      sameAnswers(call.request.answers, answersFor(filled));
+      await expect(item("Test request")).toContainText("Accepted");
+      await expect(latestCall().nth(1)).toHaveText("Test");
+      await expect(latestCall().nth(4)).toHaveText(/^Accepted in /);
+      expect((await json(await admin.request.get("/api/v1/admin/automation/requests"), 200)).requests).toEqual([]);
+      asserted("the service got one signed submit marked test, with id 0, no setup and no hold, and the answers under the field keys; the page shows Accepted; there is no request");
+    });
+
+    await dstep("D4", "the admin names alice a tester and moves to testing: she has the feature, bob finds what he found before", D, async () => {
+      const testers = admin.getByRole("region", { name: "Testers" });
+      await testers.getByLabel("Sign-in email").fill("alice@example.com");
+      await testers.getByRole("button", { name: "Add", exact: true }).click();
+      await expect(admin.getByText("Alice Example is now a tester.")).toBeVisible();
+      expect(await withoutFeature(bob, "bob"), "a form and a tester, still off").toBe(off);
+      await admin.getByRole("radio", { name: /^Testing/ }).check();
+      await admin.getByRole("button", { name: "Apply", exact: true }).click();
+      await expect(admin.getByText("Automated deployment is in testing.")).toBeVisible();
+      expect((await service.open()).mode).toBe("testing");
+      expect(setupIn(await loadSetups(alice), DS).automation).toEqual({ can_acquire_and_deploy: true });
+      await button(alice, `Acquire ${DS}`).click();
+      const dlg = dialog(alice, `Acquire ${DS}?`);
+      await expect(dlg.getByRole("button")).toHaveText(["×", "Acquire", "Acquire and deploy", "Cancel"]);
+      await expect(dlg).toContainText(`Automation can deploy ${DS} for you, now or at a set time.`);
+      await dlg.getByRole("button", { name: "Cancel" }).click();
+      expect(await withoutFeature(bob, "bob"), "testing, and bob is no tester").toBe(off);
+      asserted("testing: alice's Acquire dialog offers Acquire and deploy; for bob the rows, buttons, menu and Acquire dialog are as while off, and the API refuses him as while off");
+    });
+
+    await dstep("D5", "the admin turns it on for everyone, in one confirmed action", D, async () => {
+      await admin.getByRole("radio", { name: /^On for everyone/ }).check();
+      await admin.getByRole("button", { name: "Apply", exact: true }).click();
+      const sure = dialog(admin, "Turn on automated deployment for everyone?");
+      expect((await service.open()).mode, "nothing changes before the question is answered").toBe("testing");
+      await sure.getByRole("button", { name: "Turn on for everyone" }).click();
+      await expect(admin.getByText("Automated deployment is on for everyone.")).toBeVisible();
+      expect((await service.open()).mode).toBe("on");
+      await loadSetups(bob);
+      await button(bob, `Acquire ${DS}`).click();
+      const dlg = dialog(bob, `Acquire ${DS}?`);
+      await expect(dlg.getByRole("button", { name: "Acquire and deploy" })).toBeVisible();
+      await dlg.getByRole("button", { name: "Cancel" }).click();
+      asserted("on after the confirmation; at his next page load bob is offered Acquire and deploy too");
+    });
+
+    let runAt = new Date(0);
+    let holdId = 0;
+
+    await dstep("D6", "alice acquires and deploys at a set time; the row says when", A, async () => {
+      const mark = receiver.mark();
+      const asked = receiver.submits.length;
+      await loadSetups(alice);
+      await button(alice, `Acquire ${DS}`).click();
+      await dialog(alice, `Acquire ${DS}?`).getByRole("button", { name: "Acquire and deploy" }).click();
+      const dlg = dialog(alice, `Deploy ${DS}`);
+      await expect(dlg.getByText(`You now hold ${DS}. If you close this form you keep it, and can deploy it later.`)).toBeVisible();
+      holdId = (await holdOf())!.id;
+      await receiver.waitFor("hold.acquired", (e) => e.body.hold?.id === holdId, mark);
+      asserted("Acquire and deploy acquires first: the hold is there, and the service told, while the form is still empty");
+
+      // The dependent fields come and go at once, and the other answers stay.
+      await dlg.getByLabel("Form factor", { exact: true }).selectOption("large");
+      expect(await shownKeys(dlg)).toEqual(ALL_KEYS.slice(0, 6));
+      await dlg.getByLabel("Release", { exact: true }).selectOption("5.1.1");
+      expect(await shownKeys(dlg)).toEqual(ALL_KEYS);
+      await dlg.getByLabel("Release", { exact: true }).selectOption("5.1.0");
+      expect(await shownKeys(dlg)).toEqual(ALL_KEYS.slice(0, 6));
+      await expect(dlg.getByLabel("Form factor", { exact: true })).toHaveValue("large");
+      await expect(dlg.getByRole("textbox", { name: "Installer build: specific value" }), "the text box shows only for a specific value").toHaveCount(0);
+      const filled = { installerPassword: secret("installer password of the first deployment") };
+      await fillForm(dlg, filled);
+      const password = dlg.getByLabel("Installer password", { exact: true });
+      await expect(password).toHaveAttribute("type", "password");
+      await dlg.getByRole("button", { name: "Show Installer password" }).click();
+      await expect(password).toHaveAttribute("type", "text");
+      await dlg.getByRole("button", { name: "Hide Installer password" }).click();
+      await expect(password).toHaveAttribute("type", "password");
+      asserted("Node count and Storage profile show only while Release is 5.1.1 and the other answers stay; the password is masked except between Show and Hide");
+
+      runAt = await inThreeQuarters();
+      await expect(dlg.getByRole("button", { name: "Deploy now" })).toBeVisible();
+      await dlg.getByRole("radio", { name: "At a set time" }).check();
+      await dlg.getByLabel(/^Date and time \(.+\)$/).fill(inputTime(runAt));
+      await dlg.getByRole("button", { name: "Schedule deployment" }).click();
+      await expect(alice.getByText(`Deployment of ${DS} scheduled for ${zoned(runAt)}.`)).toBeVisible();
+      await expect(dlg).toHaveCount(0);
+
+      expect(receiver.submits).toHaveLength(asked + 1);
+      const call = receiver.submits.at(-1)!;
+      expect([call.test, call.user?.email, call.setup?.name, call.hold?.id, call.request.action, Date.parse(call.request.run_at!)]).toEqual([false, "alice@example.com", DS, holdId, "deploy", runAt.getTime()]);
+      sameAnswers(call.request.answers, answersFor(filled));
+      requestIds.push(call.request.id);
+      asserted("the service was asked with the user, the setup, the hold, the time in UTC and every answer; the preset is a preset and the blank password is absent");
+
+      const s = await aliceRow("Acquired", { lines: new RegExp(`^Deploys ${esc(zoned(runAt))}\\. `) });
+      expect(s.automation.request).toMatchObject({ id: call.request.id, phase: "scheduled", can_change: true, can_cancel: true });
+      await rowOf(alice).getByRole("button", { name: new RegExp(`Deployment details for ${DS}$`) }).click();
+      const details = dialog(alice, `Details: ${DS}`);
+      await expect(details.getByRole("heading", { name: "Deployment", level: 3 })).toBeFocused();
+      await expect(ddOf(details, "Status")).toHaveText("Scheduled");
+      await expect(ddOf(details, "Starts")).toContainText(zoned(runAt));
+      await expect(ddOf(details, "Installer build")).toHaveText(LATEST);
+      await expect(ddOf(details, "Installer password")).toHaveText("Given");
+      await expect(ddOf(details, "Product password")).toHaveText("Automation's default");
+      await shot(alice, "D6-details", { viewport: true });
+      await alice.keyboard.press("Escape");
+      expect(receiver.of("deployment_request.due", () => true, mark), "not due before its time").toHaveLength(0);
+      asserted(`the row reads "Deploys ${zoned(runAt)}" under Acquired; the details show the answers, the typed password as Given and the blank one as Automation's default`);
+      await bobSeesNothing("with a deployment scheduled", "Acquired · deploying");
+      observe("run_at", runAt.toISOString());
+    });
+
+    await dstep("D7", "the clock reaches the time: within 10 seconds the request is due and the service is told", A, async () => {
+      const id = requestIds.at(-1)!;
+      const mark = receiver.mark();
+      await clockTo(runAt);
+      const [due] = await receiver.waitFor("deployment_request.due", (e) => (e.body.data.request as J).id === id, mark, 20_000);
+      const late = (Date.parse(due!.body.time) - runAt.getTime()) / 1000;
+      expect(late, "seconds between the set time and the event").toBeGreaterThanOrEqual(0);
+      expect(late, "seconds between the set time and the event").toBeLessThan(10); // the server looks every 5
+      const r = due!.body.data.request as J;
+      expect(r).toMatchObject({ phase: "due", action: "deploy" });
+      expect(r.answers.installer_password, "the event has no secret").toEqual({ secret_given: true });
+      const s = await aliceRow("Acquired · deploying", { lines: /^Deploy starting\. / });
+      expect(s.automation.request.phase).toBe("due");
+      await bobSeesNothing("with a deployment due", "Acquired · deploying");
+      asserted(`the due event came ${late.toFixed(1)} s after the set time, without the password; alice's row reads Deploy starting`);
+      observe("seconds_after_the_set_time", late);
+    });
+
+    await dstep("D8", "the service starts: alice sees it in progress; Release asks first and Keep it releases nothing", A, async () => {
+      // The service goes by the event it was sent.
+      const id = (receiver.events.filter((e) => e.type === "deployment_request.due").at(-1)!.body.data.request as J).id as number;
+      await service.report(id, "in_progress", say("Installing 5.1.1 on three nodes."));
+      await aliceRow("Acquired · deploying", { lines: /^Deploy in progress, updated .+ ago\. Installing 5\.1\.1 on three nodes\. / });
+      asserted("the row shows Deploy in progress with the service's message and its age, and offers neither Deploy nor Undeploy");
+      const releases: string[] = [];
+      const onRequest = (r: { url(): string; method(): string }) => {
+        if (r.method() === "POST" && r.url().endsWith("/release")) releases.push(r.url());
+      };
+      alice.on("request", onRequest);
+      await button(alice, "Release").click();
+      const ask = dialog(alice, `Release ${DS}?`);
+      await expect(ask).toContainText(`Automation is deploying ${DS} now, and may still finish after you release it.`);
+      await shot(alice, "D8-release-asks", { viewport: true });
+      await ask.getByRole("button", { name: "Keep it" }).click();
+      await expect(ask).toHaveCount(0);
+      const hold = await holdOf();
+      alice.off("request", onRequest);
+      expect(releases, "no release was sent").toEqual([]);
+      expect([hold?.id, hold?.release_requested_at]).toEqual([holdId, null]);
+      await bobSeesNothing("with a deployment in progress", "Acquired · deploying");
+      asserted("Release asks first; after Keep it no release was sent and alice still holds the setup");
+    });
+
+    await dstep("D9", "reported deployed: Deployed by automation; after a poll that sees the setup, Deployed with nothing under the badge", A, async () => {
+      const id = requestIds.at(-1)!;
+      await nextOkPoll(admin); // so that no poll comes between the success and the look at the row
+      await service.report(id, "succeeded", say("Installed 5.1.1."), { installer_build: "5.1.1-207", product_build: "5.1.1-3120" });
+      const s = await aliceRow("Acquired", { lines: /^Deployed by automation, updated .+ ago\. Installed 5\.1\.1\. / });
+      expect(s.deployed, "the service's word does not make a setup deployed").toBe(false);
+      expect((await holdOf())!.deployed).toBe(false);
+      asserted('after the reported success the row reads "Deployed by automation"; the hold is not deployed, and neither Deploy nor Undeploy is offered');
+      await bobSeesNothing("with a success reported", "Acquired · deploying");
+
+      await rep.report([...others, DS]);
+      await nextOkPoll(admin);
+      const now = await aliceRow("Deployed", { may: "Undeploy" });
+      expect(now.automation.request).toMatchObject({ id, phase: "succeeded", confirmed: true });
+      await shot(alice, "D9-deployed");
+      await rowOf(alice).getByRole("button", { name: new RegExp(`Price details for ${DS}$`) }).click();
+      const details = dialog(alice, `Details: ${DS}`);
+      await expect(ddOf(details, "Status")).toHaveText("Succeeded");
+      await expect(ddOf(details, "From automation")).toContainText("Installed 5.1.1.");
+      await expect(ddOf(details, "Installer build")).toHaveText(`5.1.1-207 (${LATEST})`);
+      await alice.keyboard.press("Escape");
+      asserted('after a poll that saw the setup the row reads "Deployed" with nothing under it and offers Undeploy; the details keep the message and show the build the preset became');
+      await bobSeesNothing("deployed", "Deployed");
+    });
+
+    await dstep("D10", "undeploy with release: held while the setup is still reported, released by the poll that no longer sees it", A, async () => {
+      const mark = receiver.mark();
+      await button(alice, `Undeploy ${DS}`).click();
+      const dlg = dialog(alice, `Undeploy ${DS}`);
+      const release = dlg.getByRole("checkbox", { name: `Release ${DS} when it is deleted` });
+      await expect(release).not.toBeChecked();
+      await expect(dlg).toContainText(`You keep holding ${DS} and keep paying for it until you release it.`);
+      await release.check();
+      await expect(dlg).toContainText("You stop paying then.");
+      await dlg.getByRole("button", { name: "Undeploy now" }).click();
+      await expect(alice.getByText(`Undeploy requested for ${DS}. It is released when it is deleted.`)).toBeVisible();
+      const r = await openRequest();
+      requestIds.push(r.id);
+      expect(r).toMatchObject({ action: "undeploy", phase: "due", run_at: null, release_when_deleted: true, hold: { id: holdId } });
+      await service.report(r.id, "in_progress", say("Deleting."));
+      await aliceRow("Deployed", { lines: /^Undeploy in progress, updated .+ ago\. Deleting\. / });
+      await bobSeesNothing("with an undeploy in progress", "Deployed");
+      await service.report(r.id, "succeeded", say("Deleted."));
+      await nextOkPoll(admin); // the provider still reports the setup
+      expect((await holdOf())?.id, "held while the setup is still reported").toBe(holdId);
+      await aliceRow("Deployed", { lines: /^Undeployed by automation, updated .+ ago\. Deleted\. Releases when the setup is gone\. /, may: "Undeploy" });
+      expect(receiver.of("hold.released", (e) => e.body.hold?.id === holdId, mark)).toHaveLength(0);
+      asserted("after the reported success and a poll that still saw the setup, alice still holds it and the row says that it is released when it is gone");
+
+      await rep.report(others);
+      await nextOkPoll(admin);
+      const [released] = await receiver.waitFor("hold.released", (e) => e.body.hold?.id === holdId, mark);
+      expect(released!.body.data).toMatchObject({ forced: false });
+      await loadSetups(alice);
+      await expect(stateCell(alice)).toHaveText("Free");
+      expect(await holdOf()).toBeUndefined();
+      expect((await service.open()).requests).toEqual([]);
+      await bobSeesNothing("released", "Free");
+      asserted("the first poll without the setup released the hold: hold.released arrived, the setup is Free for both, and the service reads no open request");
+    });
+
+    await dstep("D11", "a refused submit: the messages stand at their fields, the answers stay, and alice still holds the setup", A, async () => {
+      const filled = { installerBuild: "12", installerPassword: secret("installer password of the refused deployment"), productPassword: secret("product password of the refused deployment") };
+      const atField = say("Build 12 has not passed smoke tests.");
+      // The service repeats a password in its answer, which it should not: Hourglass takes it out (DEP-5).
+      receiver.decide = (c) => ({ accepted: false, message: `${say("Not with this build, tried with")} ${(c.request.answers.product_password as { secret: string }).secret}.`, fields: { installer_build: atField } });
+      await button(alice, `Acquire ${DS}`).click();
+      await dialog(alice, `Acquire ${DS}?`).getByRole("button", { name: "Acquire and deploy" }).click();
+      const dlg = dialog(alice, `Deploy ${DS}`);
+      await fillForm(dlg, filled);
+      await dlg.getByRole("button", { name: "Deploy now" }).click();
+      await expect(dlg.getByText(`Automation did not accept this request. Nothing was started, and you still hold ${DS}. See Installer build below.`)).toBeVisible();
+      await expect(dlg.getByText("Automation: Not with this build, tried with [redacted].")).toBeVisible();
+      const group = dlg.getByRole("radiogroup", { name: "Installer build" });
+      await expect(group.getByText(atField)).toBeVisible();
+      await expect(group.getByRole("textbox")).toHaveAttribute("aria-invalid", "true");
+      await expect(group.getByRole("textbox")).toBeFocused();
+      await expect(group.getByRole("textbox")).toHaveValue("12");
+      await expect(dlg.getByLabel("Release", { exact: true })).toHaveValue("5.1.1");
+      await expect(dlg.getByLabel("Storage profile", { exact: true })).toHaveValue("standard");
+      expect((await dlg.getByLabel("Product password", { exact: true }).inputValue()) === filled.productPassword, "the password is still in the form").toBe(true);
+      await shot(alice, "D11-refused", { viewport: true });
+      sameAnswers(receiver.submits.at(-1)!.request.answers, answersFor(filled));
+      await dlg.getByRole("button", { name: "Cancel" }).click();
+      await expect(alice.getByText(`You still hold ${DS}. No deployment was requested.`)).toBeVisible();
+      receiver.decide = () => ({ accepted: true });
+      holdId = (await holdOf())!.id;
+      const s = await aliceRow("Acquired", { may: "Deploy" });
+      expect(s.automation.request).toBeNull();
+      expect((await service.open()).requests).toEqual([]);
+      asserted("the refusal's message is in the banner, with the password it repeated taken out, and at Installer build; every other answer stayed; nothing was stored, alice holds the setup and is offered Deploy");
+      await nav(admin, "Automation");
+      await admin.reload();
+      await expect(latestCall().nth(1)).toHaveText("Deploy");
+      await expect(latestCall().nth(4), "the call log says that it was refused, not with what words (D147)").toHaveText("Refused");
+      asserted('the admin\'s call log says "Refused" and none of the service\'s words');
+      await bobSeesNothing("after a refused deployment", "Acquired · deploying");
+    });
+
+    await dstep("D12", "the service is down at submit: automation is unavailable, nothing is stored", A, async () => {
+      const asked = receiver.submits.length;
+      await receiver.stop();
+      try {
+        await button(alice, `Deploy ${DS}`).click();
+        const dlg = dialog(alice, `Deploy ${DS}`);
+        await fillForm(dlg, { installerPassword: secret("installer password typed while the service was down", false) });
+        await dlg.getByRole("button", { name: "Deploy now" }).click();
+        await expect(dlg.getByText(`Automation is unavailable. Nothing was started. Try again later, or deploy ${DS} yourself.`)).toBeVisible({ timeout: 45_000 });
+        await shot(alice, "D12-unavailable", { viewport: true });
+        await dlg.getByRole("button", { name: "Cancel" }).click();
+        await expect(dlg).toHaveCount(0);
+      } finally {
+        await receiver.start();
+      }
+      expect(receiver.submits).toHaveLength(asked);
+      const s = await aliceRow("Acquired", { may: "Deploy" });
+      expect(s.automation.request).toBeNull();
+      expect((await holdOf())?.id).toBe(holdId);
+      await admin.reload();
+      await expect(latestCall().nth(4)).toHaveText(/^Not delivered: /);
+      observe("call_log", await latestCall().allInnerTexts());
+      asserted("the dialog says that automation is unavailable and that alice can deploy by hand; she still holds the setup and is offered Deploy; the admin's call log says Not delivered");
+      await bobSeesNothing("after a deployment that was not delivered", "Acquired · deploying");
+    });
+
+    await dstep("D13", "the service misses the due event: it finds the request by reading, and carries it out", A, async () => {
+      const mark = receiver.mark();
+      receiver.missDue = true;
+      const at = await inThreeQuarters();
+      await button(alice, `Deploy ${DS}`).click();
+      const dlg = dialog(alice, `Deploy ${DS}`);
+      await fillForm(dlg, { productPassword: secret("product password of the deployment whose event was missed") });
+      await dlg.getByRole("radio", { name: "At a set time" }).check();
+      await dlg.getByLabel(/^Date and time \(.+\)$/).fill(inputTime(at));
+      await dlg.getByRole("button", { name: "Schedule deployment" }).click();
+      await expect(alice.getByText(`Deployment of ${DS} scheduled for ${zoned(at)}.`)).toBeVisible();
+      const scheduled = await openRequest();
+      requestIds.push(scheduled.id);
+      expect(scheduled).toMatchObject({ phase: "scheduled", action: "deploy" });
+      await clockTo(at);
+      // The service only reads.
+      let r = scheduled;
+      await expect.poll(async () => (r = await openRequest()).phase, { message: "the open request the service reads is due", timeout: 20_000, intervals: [1_000] }).toBe("due");
+      expect(r.id).toBe(scheduled.id);
+      await expect.poll(() => receiver.missed, { message: "the event was sent, and missed", timeout: 20_000 }).toEqual([r.id]);
+      expect(receiver.of("deployment_request.due", () => true, mark), "no due event got through").toHaveLength(0);
+      await aliceRow("Acquired · deploying", { lines: /^Deploy starting\. / });
+      // The secrets it kept of the submit; the read has only that one was given.
+      expect(r.answers.product_password).toEqual({ secret_given: true });
+      expect(receiver.submits.some((c) => c.request.id === r.id && "product_password" in c.request.answers), "the service finds the submit of the request it reads").toBe(true);
+      await service.report(r.id, "in_progress", say("Installing after a restart."));
+      await aliceRow("Acquired · deploying", { lines: /^Deploy in progress, updated .+ ago\. Installing after a restart\. / });
+      await service.report(r.id, "succeeded", say("Installed after a restart."));
+      await rep.report([...others, DS]);
+      await nextOkPoll(admin);
+      const s = await aliceRow("Deployed", { may: "Undeploy" });
+      expect(s.automation.request).toMatchObject({ id: r.id, confirmed: true });
+      receiver.missDue = false;
+      asserted("the due event was refused by the service and never seen; the service read the open requests, found the due one, reported it started and done, and the poll confirmed it: Deployed");
+      await bobSeesNothing("deployed again", "Deployed");
+    });
+
+    await dstep("D14", "no password that was typed is anywhere the suite can read, and bob was given nothing of the requests", D, async () => {
+      // The pages that list calls, requests and admin actions, as the admin sees them now.
+      await admin.goto("/admin/automation");
+      await expect(admin.getByRole("table", { name: "Latest calls" }).locator("tbody tr")).toHaveCount(6); // test, deploy, undeploy, refused, down, missed
+      const requests = admin.getByRole("table", { name: "Requests" }).locator("tbody tr");
+      await expect(requests).toHaveCount(1);
+      await expect(requests).toContainText(/lab-03.*Alice Example.*Deploy.*Succeeded/);
+      await keepPages("the end, on Automation");
+      await admin.goto("/admin/audit");
+      await expect(admin.getByText("automation.form_replace").first()).toBeVisible();
+      const show = admin.getByRole("button", { name: /^Show before and after/ });
+      while ((await show.count()) > 0) await show.first().click(); // each becomes Hide
+      await keepPages("the end, on Audit log");
+      for (const id of requestIds) seen.push({ who: "alice", what: `request ${id}`, text: await (await alice.request.get(`/api/v1/deployment-requests/${id}`)).text() });
+      await Promise.all(reading);
+
+      // The server's own log and its database, from the container this run started.
+      const container = (args: string[]) => {
+        const r = spawnSync("docker", args, { maxBuffer: 512 * 1024 * 1024 });
+        expect(r.status, `docker ${args[0]}: ${r.stderr.toString().slice(0, 300)}`).toBe(0);
+        return r;
+      };
+      const logs = container(["logs", CONTAINER]);
+      const log = logs.stdout.toString("latin1") + logs.stderr.toString("latin1");
+      const db = container(["cp", `${CONTAINER}:/data`, "-"]).stdout.toString("latin1");
+      const places = [
+        ...seen,
+        { who: "the server", what: "its log", text: log },
+        { who: "the server", what: "its database files", text: db },
+        ...receiver.events.map((e) => ({ who: "the service", what: `event ${e.type}`, text: JSON.stringify(e.body) })),
+        ...service.answers.map((text) => ({ who: "the service", what: "an answer of the integration routes", text })),
+        { who: "this suite", what: "its results", text: JSON.stringify(results) + JSON.stringify(current) },
+      ];
+      // The search can find: each of these is where it should be.
+      expect(log).toContain("deployment request due");
+      expect(db).toContain("5.1.1-207");
+      expect(seen.filter((x) => x.who === "alice" && /^POST .*\/deployment-requests (201|409)$/.test(x.what)).length, "the answers to alice's five submits were read").toBe(5);
+      const given = receiver.submits.map((c) => JSON.stringify(Object.values(c.request.answers).map((a) => ("secret" in a ? a.secret : "")))).join("\n");
+      for (const s of secrets) {
+        const parts = s.value.split('&<"');
+        expect(parts.every((x) => given.includes(x)), `the service ${s.reachesTheService ? "was" : "was not"} given the ${s.what}`).toBe(s.reachesTheService);
+        const found = places.filter((x) => parts.some((part) => x.text.includes(part))).map((x) => `${x.who}: ${x.what}`);
+        expect(found, `places that hold the ${s.what}, or half of it`).toEqual([]);
+      }
+      expect(secrets).toHaveLength(6);
+      asserted(`none of the ${secrets.length} passwords, nor half of one, is in the ${places.length} places searched: every API answer the three browsers got, their pages, storage and addresses after each step, the call log and the audit log, the server's log, its database files, the events and the integration routes' answers`);
+      const toBob = seen.filter((x) => x.who === "bob");
+      for (const text of [...new Set(said)]) expect(toBob.filter((x) => x.text.includes(text)).map((x) => x.what), `what bob was given that says "${text}"`).toEqual([]);
+      asserted(`none of the ${new Set(said).size} messages of the service is in the ${toBob.length} answers and pages bob was given`);
+      observe("searched", { places: places.length, log_bytes: log.length, database_bytes: db.length, bob: toBob.length });
+    });
   } finally {
     reporter?.stop();
     await receiver.stop();
     const failed = results.filter((r) => r.status === "fail");
+    const partRun = leftOut.length ? { E2E_STEPS: process.env.E2E_STEPS, ran: results.map((r) => r.id), left_out: leftOut } : undefined;
     fs.mkdirSync(OUT, { recursive: true });
     fs.writeFileSync(
       path.join(OUT, "steps.json"),
       JSON.stringify(
-        { mode: MODE, seconds: Math.round((Date.now() - t0) / 1000), webhooks: receiver.events.map((e) => `${e.at} ${e.type}`), badSignatures: receiver.badSignatures, steps: results },
+        { mode: MODE, part_run: partRun, seconds: Math.round((Date.now() - t0) / 1000), webhooks: receiver.events.map((e) => `${e.at} ${e.type}`), badSignatures: receiver.badSignatures, steps: results },
         null,
         2,
       ),
@@ -1486,8 +2186,11 @@ test("integration: service account, reported deployments and pressure, webhooks,
     await adminCtx.tracing.stop(failed.length ? { path: path.join(OUT, "trace-admin.zip") } : undefined);
     await aliceCtx.close();
     await adminCtx.close();
-    for (const r of results) console.log(`${r.status === "pass" ? "ok  " : "FAIL"} ${r.id} ${r.title} (${r.seconds}s)`);
+    for (const c of extraContexts) await c.close();
+    for (const r of results) console.log(`${{ pass: "ok  ", fail: "FAIL", skip: "skip" }[r.status]} ${r.id} ${r.title} (${r.seconds}s)`);
+    if (partRun) console.log(`PART RUN, not the whole scenario: E2E_STEPS='${partRun.E2E_STEPS}' ran ${partRun.ran.join(" ")}; left out ${leftOut.join(" ")}`);
   }
   expect(receiver.badSignatures, "webhooks with a bad signature").toBe(0);
   expect(results.filter((r) => r.status === "fail").map((r) => `${r.id}: ${r.error}`), "failing steps").toEqual([]);
+  if (process.env.E2E_PART_RUN !== "1") expect(leftOut, "steps left out by E2E_STEPS; set E2E_PART_RUN=1 if a part run is meant").toEqual([]);
 });

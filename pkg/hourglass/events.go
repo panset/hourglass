@@ -17,6 +17,11 @@ const (
 	EventUserApproved        = "user.approved"         // an admin assigns a first role, or a pre-approved SSO user signs in
 	EventPeriodClosed        = "period.closed"         // the monthly rollover finishes
 	EventPollFailed          = "poll.failed"           // a collector run fails
+
+	// Automated deployment requests; sent only once the feature is used. Data
+	// has "request", and a cancelled one also has "reason".
+	EventDeploymentRequestDue       = "deployment_request.due"       // a scheduled request reaches its time
+	EventDeploymentRequestCancelled = "deployment_request.cancelled" // a request is cancelled, replaced or closed
 )
 
 // EventTypes returns every event type in the order of the spec's event
@@ -36,6 +41,8 @@ func EventTypes() []string {
 		EventUserApproved,
 		EventPeriodClosed,
 		EventPollFailed,
+		EventDeploymentRequestDue,
+		EventDeploymentRequestCancelled,
 	}
 }
 

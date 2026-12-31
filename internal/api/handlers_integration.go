@@ -10,6 +10,8 @@ import (
 
 	"github.com/panset/hourglass/internal/api/apierr"
 	"github.com/panset/hourglass/internal/auth"
+	"github.com/panset/hourglass/internal/deployform"
+	"github.com/panset/hourglass/internal/deployments"
 	"github.com/panset/hourglass/internal/holds"
 	"github.com/panset/hourglass/internal/reported"
 	"github.com/panset/hourglass/internal/settings"
@@ -358,4 +360,78 @@ func (a *API) serviceReleaseHold(w http.ResponseWriter, r *http.Request) {
 
 type serviceReleaseRequest struct {
 	Reason string `json:"reason"`
+}
+
+type openDeploymentRequestsJSON struct {
+	ServerTime          string                      `json:"server_time"`
+	Mode                string                      `json:"mode"`
+	OverdueAfterSeconds int                         `json:"overdue_after_seconds"`
+	Requests            []deployform.ServiceRequest `json:"requests"`
+}
+
+// listOpenDeploymentRequests is GET /api/v1/integration/deployment-requests
+// (scope deployment_requests:read; DEP-22).
+func (a *API) listOpenDeploymentRequests(w http.ResponseWriter, r *http.Request) {
+	open, err := a.d.Deployments.OpenRequests(r.Context())
+	if err != nil {
+		a.deploymentFail(w, r, nil, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, openDeploymentRequestsJSON{ServerTime: ts(open.Time), Mode: string(open.Mode),
+		OverdueAfterSeconds: int(deployform.OverdueAfter / time.Second), Requests: open.Requests})
+}
+
+type deploymentStatusRequest struct {
+	Phase      string            `json:"phase"`
+	Message    string            `json:"message"`
+	ObservedAt *string           `json:"observed_at"`
+	Resolved   map[string]string `json:"resolved"`
+}
+
+// deploymentStatusJSON confirms a report. It holds only what was reported: an
+// account that may report and not read learns nothing of the request.
+type deploymentStatusJSON struct {
+	ID         int64   `json:"id"`
+	Phase      string  `json:"phase"`
+	ObservedAt *string `json:"observed_at"`
+	ReceivedAt *string `json:"received_at"`
+}
+
+// reportDeploymentStatus is POST /api/v1/integration/deployment-requests/{id}/status
+// (scope deployment_requests:write; DEP-14, DEP-15). The setting comes before
+// the body, as for the weights report (D53).
+func (a *API) reportDeploymentStatus(w http.ResponseWriter, r *http.Request) {
+	p, ok := auth.ServiceFrom(r.Context())
+	if !ok {
+		apierr.WriteCode(w, apierr.Unauthenticated, "authentication required")
+		return
+	}
+	if err := a.d.Deployments.RequireReportable(r.Context()); err != nil {
+		a.deploymentFail(w, r, nil, err)
+		return
+	}
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var body deploymentStatusRequest
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	observed, ok := parseObservedAt(w, body.ObservedAt)
+	if !ok {
+		return
+	}
+	if observed != nil && observed.UTC().Year() < 1 { // the store's times have four-digit years
+		apierr.WriteField(w, http.StatusBadRequest, apierr.Validation, "observed_at must be an RFC 3339 timestamp", "observed_at")
+		return
+	}
+	req, err := a.d.Deployments.Report(r.Context(), p.AccountName, id,
+		deployments.StatusReport{Phase: body.Phase, Message: body.Message, ObservedAt: observed, Resolved: body.Resolved})
+	if err != nil {
+		a.deploymentFail(w, r, nil, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, deploymentStatusJSON{ID: req.ID, Phase: req.Phase,
+		ObservedAt: tsPtr(req.StatusObservedAt), ReceivedAt: tsPtr(req.StatusReceivedAt)})
 }

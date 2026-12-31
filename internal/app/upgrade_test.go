@@ -19,6 +19,12 @@ import (
 	"github.com/panset/hourglass/pkg/hourglasstest"
 )
 
+// readOnly opens a database file only to read it. The application under test may
+// hold the file, also just after it has stopped: its last connection can still
+// be closing, which locks it (TestDEP30_FailedMigration0012LeavesTheDatabaseAsItWas).
+// So a read waits as long as the store itself does, and does not fail at once.
+const readOnly = "?mode=ro&_pragma=busy_timeout(10000)"
+
 // findUpgradeFile walks up from the test's directory (Bazel: its runfiles) to
 // testdata/upgrade-d96a950/<name>.
 func findUpgradeFile(t *testing.T, name string) string {
@@ -116,7 +122,7 @@ func TestUPG1_ReleaseDatabaseUpgradesAtStartAndKeepsEveryNumber(t *testing.T) {
 	}
 	// The database is the release's: schema version 5, 59 rows, the recorded
 	// balance caches (read raw: the new store refuses an unmigrated database).
-	raw5, err := sql.Open("sqlite", "file:"+db+"?mode=ro")
+	raw5, err := sql.Open("sqlite", "file:"+db+readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +154,7 @@ func TestUPG1_ReleaseDatabaseUpgradesAtStartAndKeepsEveryNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mig, err := sql.Open("sqlite", "file:"+db+"?mode=ro")
+	mig, err := sql.Open("sqlite", "file:"+db+readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}

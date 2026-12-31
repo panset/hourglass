@@ -29,4 +29,6 @@ hooks:
     config:
       url: http://host.docker.internal:9100/hourglass
       secret: dev-only-webhook-secret
-      types: [hold.acquired, hold.releasing, hold.released, poll.failed]
+      # The receiver answers deployment requests too (docs/design/deployment-requests.md).
+      deployment_requests: true
+      types: [hold.acquired, hold.releasing, hold.released, poll.failed, deployment_request.due, deployment_request.cancelled]

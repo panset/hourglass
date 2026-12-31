@@ -83,6 +83,22 @@ func TestDecodeJSON(t *testing.T) {
 	}
 }
 
+// A body that is JSON but not an object is named in plain words, with no Go
+// type; a member of the wrong type keeps its name.
+func TestDecodeJSON_NotAnObjectSaysSoInPlainWords(t *testing.T) {
+	for payload, want := range map[string]string{
+		`[]`: "request body must be a JSON object", `[1]`: "request body must be a JSON object",
+		`"in_progress"`: "request body must be a JSON object", `5`: "request body must be a JSON object",
+		`true`: "request body must be a JSON object", `{"amount":"x"}`: "amount must be of type int",
+	} {
+		rec, req := post("application/json", payload)
+		var b body
+		if decodeJSON(rec, req, &b) || !strings.Contains(rec.Body.String(), `"message":"`+want+`"`) {
+			t.Errorf("%s: %d %s, want %q", payload, rec.Code, rec.Body, want)
+		}
+	}
+}
+
 func TestPathID(t *testing.T) {
 	for _, c := range []struct {
 		in   string

@@ -488,3 +488,95 @@ func TestSnapshotBuilder(t *testing.T) {
 		t.Fatalf("holdstate = %+v", hs)
 	}
 }
+
+// --- DeploymentReceiver (DEP-21) ---
+
+func TestDEP21_FakeReceiverConforms(t *testing.T) {
+	TestHook(t, func() hourglass.Hook { return NewFakeReceiver() })
+	for name, set := range map[string]func(*FakeReceiver){
+		"accepts": func(*FakeReceiver) {},
+		"refuses": func(r *FakeReceiver) { r.SetAnswer(hourglass.DeploymentAnswer{Message: "no"}) },
+		"down":    (*FakeReceiver).SetDown,
+		"slow":    func(r *FakeReceiver) { r.SetCallGate(make(chan struct{})) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			TestDeploymentReceiver(t, func() hourglass.DeploymentReceiver {
+				r := NewFakeReceiver()
+				set(r)
+				return r
+			})
+		})
+	}
+}
+
+type receiverFunc func(context.Context, hourglass.DeploymentCall) (hourglass.DeploymentAnswer, error)
+
+func (f receiverFunc) ReceiveDeploymentRequest(ctx context.Context, c hourglass.DeploymentCall) (hourglass.DeploymentAnswer, error) {
+	return f(ctx, c)
+}
+
+func TestDEP21_BrokenReceiverIsCaught(t *testing.T) {
+	t.Parallel()
+	fails := func(err func(hourglass.DeploymentCall) error) receiverFunc {
+		return func(_ context.Context, c hourglass.DeploymentCall) (hourglass.DeploymentAnswer, error) {
+			return hourglass.DeploymentAnswer{}, err(c)
+		}
+	}
+	answers := "Receive_answers_every_kind_of_call_within_the_context_deadline"
+	reasons := "An_error_gives_a_known_reason_and_a_status_only_with_status"
+	for i, c := range []struct {
+		check string
+		r     receiverFunc
+	}{
+		{answers, func(context.Context, hourglass.DeploymentCall) (a hourglass.DeploymentAnswer, err error) {
+			time.Sleep(2 * time.Second)
+			return
+		}},
+		{answers, func(_ context.Context, c hourglass.DeploymentCall) (a hourglass.DeploymentAnswer, err error) {
+			a.Message = c.Setup.Name // nil for a test
+			return
+		}},
+		{reasons, fails(func(hourglass.DeploymentCall) error { return &hourglass.ReceiverError{Reason: "other"} })},
+		{reasons, fails(func(hourglass.DeploymentCall) error {
+			return &hourglass.ReceiverError{Reason: hourglass.ReceiverStatus}
+		})},
+		{reasons, fails(func(hourglass.DeploymentCall) error {
+			return &hourglass.ReceiverError{Reason: hourglass.ReceiverTimeout, HTTPStatus: 502}
+		})},
+		{"An_error_never_holds_a_secret_of_the_call", fails(func(c hourglass.DeploymentCall) error {
+			return fmt.Errorf("could not send %s", *c.Request.Answers["access_code"].Secret)
+		})},
+		{"Receive_does_not_mutate_the_call", fails(func(c hourglass.DeploymentCall) error {
+			delete(c.Request.Answers, "access_code")
+			return nil
+		})},
+	} {
+		t.Run(fmt.Sprint(i, "_", c.check), func(t *testing.T) {
+			t.Parallel()
+			mustFail(t, failures(receiverChecks(func() hourglass.DeploymentReceiver { return c.r }), c.check), c.check)
+		})
+	}
+}
+
+func TestFakeReceiverRecordsCallsAndFollowsItsScript(t *testing.T) {
+	r := NewFakeReceiver()
+	ctx := context.Background()
+	if a, err := r.ReceiveDeploymentRequest(ctx, hourglass.DeploymentCall{Test: true}); err != nil || !a.Accepted {
+		t.Fatalf("answer %+v, %v; want accepted", a, err)
+	}
+	r.SetAnswer(hourglass.DeploymentAnswer{Message: "no"})
+	if a, err := r.ReceiveDeploymentRequest(ctx, hourglass.DeploymentCall{}); err != nil || a.Accepted || a.Message != "no" {
+		t.Fatalf("answer %+v, %v; want refused", a, err)
+	}
+	r.SetDown()
+	var re *hourglass.ReceiverError
+	if _, err := r.ReceiveDeploymentRequest(ctx, hourglass.DeploymentCall{}); !errors.As(err, &re) || re.Reason != hourglass.ReceiverUnreachable {
+		t.Fatalf("err = %v", err)
+	}
+	if c := r.Calls(); len(c) != 3 || !c[0].Test || c[1].Test {
+		t.Fatalf("calls = %+v", c)
+	}
+	if len(r.Events()) != 0 {
+		t.Fatal("a call was recorded as an event")
+	}
+}

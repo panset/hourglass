@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -219,8 +220,13 @@ func TestMGR10_DeveloperCannotReadAnotherDevelopersUsage(t *testing.T) {
 	if me["manager"].(map[string]any)["display_name"] != "User ana-lead" || me["team_tokens"] != nil {
 		t.Errorf("priya's /me: manager %v team_tokens %v", me["manager"], me["team_tokens"])
 	}
+	// These ids name a setup, a hold or a deployment request, never a person.
+	exempt := func(pattern string) bool {
+		return slices.ContainsFunc([]string{"/api/v1/setups/", "/api/v1/holds/", "/api/v1/deployment-requests/"},
+			func(prefix string) bool { return strings.HasPrefix(pattern, prefix) })
+	}
 	for _, r := range Routes() {
-		if r.Access == AccessRole && strings.Contains(r.Pattern, "{id}") && !strings.Contains(r.Pattern, "/setups/") && !strings.Contains(r.Pattern, "/holds/") {
+		if r.Access == AccessRole && strings.Contains(r.Pattern, "{id}") && !exempt(r.Pattern) {
 			t.Errorf("route %s %s takes an id that may name another user", r.Method, r.Pattern)
 		}
 	}

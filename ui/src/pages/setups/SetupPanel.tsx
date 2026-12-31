@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
-// The body of the Setups details panel (UI-18): Price (the two costs), Holder, Labels, Raw details. How a cost is
+// The body of the Setups details panel (UI-18): Price (the two costs), Deployment (only on the viewer's own hold, once it
+// has a request), Holder, Labels, Raw details. How a cost is
 // worked out (weight, source, attributes, pressure, the multiplier now) is not shown (D104). Every number is an API
-// field and is only formatted (UI-1); the two costs are compared, never combined. This is the only place a setup's labels are shown. The body holds
-// no button, link or field, so the dialog puts focus on the Price heading (`data-autofocus`).
+// field and is only formatted (UI-1); the two costs are compared, never combined. This is the only place a setup's labels are shown. The body opens
+// with no button, link or field, so the dialog puts focus on a heading (`data-autofocus`): Price, or Deployment.
 import { Fragment } from "react";
 import { Time } from "../../components";
 import { formatMultiplier, formatRate, formatTokens } from "../../lib/format";
 import { displayNameOf } from "../../lib/person";
 import { elapsedSince, type Setup, type SetupList } from "../usage/holdApi";
+import { DeploymentSection } from "./DeploymentSection";
 import styles from "./setups.module.css";
 
 /**
@@ -39,7 +41,7 @@ function Charging({ setup, description }: { setup: Setup; description: string | 
   return description ? <>Starts: {description}</> : null;
 }
 
-export function SetupPanel({ snapshot, listed }: { snapshot: SetupSnapshot; listed: boolean }) {
+export function SetupPanel({ snapshot, listed, autoFocus }: { snapshot: SetupSnapshot; listed: boolean; autoFocus?: "price" | "deployment" }) {
   const { setup: s, pricing } = snapshot;
   const cost = s.cost_per_hour_tokens;
   const charging = Charging({ setup: s, description: snapshot.meteringDescription });
@@ -47,12 +49,15 @@ export function SetupPanel({ snapshot, listed }: { snapshot: SetupSnapshot; list
   const labels = Object.entries(s.labels ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const noDetails = s.details === null || s.details === undefined || (typeof s.details === "object" && !Array.isArray(s.details) && Object.keys(s.details).length === 0);
   const holder = s.holder;
+  const request = s.automation?.request;
 
   return (
     <div className={styles.panel}>
       {listed ? null : <p role="status">This setup is no longer listed. These are the last values loaded.</p>}
 
-      <h3 tabIndex={-1} data-autofocus="">Price</h3>
+      <h3 tabIndex={-1} data-autofocus={autoFocus === "price" ? "" : undefined}>
+        Price
+      </h3>
       <dl className={`${styles.panelList} ${styles.panelLead}`}>
         <dt>Cost now</dt>
         <dd>
@@ -78,6 +83,8 @@ export function SetupPanel({ snapshot, listed }: { snapshot: SetupSnapshot; list
           <dd>{charging}</dd>
         </dl>
       ) : null}
+
+      {request ? <DeploymentSection key={request.id} setup={s} request={request} autoFocus={autoFocus === "deployment"} /> : null}
 
       {holder ? (
         <>

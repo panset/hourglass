@@ -62,6 +62,8 @@ tags:
     description: Setup list, acquire (HOLD-1).
   - name: Holds
     description: Release and force-release (HOLD-2).
+  - name: Deployments
+    description: A holder's requests to deploy or undeploy a setup (docs/design/deployment-requests.md).
   - name: Team
     description: A manager's own team, team tokens, Assign and Take back (MGR-6 to MGR-10).
   - name: Admin users
@@ -80,6 +82,8 @@ tags:
     description: Audit log (ADM-3).
   - name: Admin service accounts
     description: Service accounts and their tokens (SVC-4 to SVC-6).
+  - name: Admin automation
+    description: Automated deployment requests, admin side (docs/design/deployment-requests.md).
   - name: Integration
     description: Routes a customer's service calls with a service token (docs/design/integration-api.md).
 security:
@@ -742,6 +746,156 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Hold'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/deployment-form:
+    get:
+      operationId: getDeploymentForm
+      tags: [Deployments]
+      summary: The form a developer fills in to ask for a deployment
+      description: |
+        DEP-1, DEP-2. The saved form with its revision, which a submit sends
+        back. 409 `not_configured` when automated deployment is not available
+        to the caller.
+      x-roles: role
+      responses:
+        '200':
+          description: The form.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeploymentForm'}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/setups/{id}/deployment-requests:
+    post:
+      operationId: createDeploymentRequest
+      tags: [Deployments]
+      summary: Ask for a deployment or an undeploy, or change a scheduled request
+      description: |
+        DEP-5, DEP-6, DEP-9 to DEP-12, DEP-18. Only the setup's holder. The
+        request is checked here first, then the integration service is asked,
+        and it is stored only when the service accepts. The answer can take as
+        long as the server's limit on that call.
+
+        With `replaces`, the new request takes the place of that scheduled one;
+        when it is refused or not delivered the scheduled one stands.
+
+        Refusals: 409 `not_configured`, automated deployment is not available
+        to the caller; `hold_ended`, the hold in `hold_id` has ended;
+        `setup_not_held`; 403 `not_holder`; `conflict`, the setup is being
+        released, is already deployed (or, for an undeploy, is not), it is not
+        known yet whether it is, or the request to change has started;
+        `request_open`, the hold has another open request; `request_ended`, the
+        request to change has ended; `form_changed`, the form was saved since
+        `form_revision`; `deployment_refused`, the service refused, with its
+        message and `details.fields`; `automation_unavailable`, the service did
+        not answer. 400 `validation` names the member in `field`: `run_at` for
+        a time that has passed, `answers.<key>` for an answer, with every
+        message in `details.fields`.
+      x-roles: role
+      x-csrf: true
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeploymentRequestCreate'}
+      responses:
+        '201':
+          description: The stored request. `due` when it was submitted for now, `scheduled` otherwise.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeploymentRequest'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/deployment-requests/{id}:
+    get:
+      operationId: getDeploymentRequest
+      tags: [Deployments]
+      summary: Read one deployment request
+      description: |
+        DEP-14. For its holder and for admins, who read the same. 404 for
+        anyone else's request. While automated deployment is not available to
+        the holder, only their open request can be read; anything else is 409
+        `not_configured`.
+      x-roles: role
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The request.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeploymentRequest'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/deployment-requests/{id}/cancel:
+    post:
+      operationId: cancelDeploymentRequest
+      tags: [Deployments]
+      summary: Cancel a deployment request, or close one as admin
+      description: |
+        DEP-12. The holder cancels a request that is scheduled, or due and
+        overdue, with an empty body or `{}`. An admin ends any open request
+        with a `reason`, which the holder reads and which is audited as
+        `deployment_request.admin_cancel`. An admin who is the holder and gives
+        no reason cancels as the holder. 409 `conflict` when it has started,
+        `request_ended` when it has ended. Who can read the request is as for
+        the read. The integration service is told.
+      x-roles: role
+      x-csrf: true
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeploymentRequestCancel'}
+      responses:
+        '200':
+          description: The cancelled request.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeploymentRequest'}
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1546,6 +1700,264 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/admin/automation:
+    get:
+      operationId: getAutomation
+      tags: [Admin automation]
+      summary: The state of automated deployment and what is missing
+      description: |
+        DEP-1, DEP-27 to DEP-29. Answers in every value of the setting. What is
+        missing reads as `form.saved` false, `receiver.configured` false, no
+        `service_accounts`, `provider_configured` false or a null `last_test`.
+        The setting stays as it is when the receiver is taken out of the config
+        file; nobody can use the feature until one is back.
+      x-roles: admin
+      responses:
+        '200':
+          description: The state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AutomationStatus'}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/automation/mode:
+    put:
+      operationId: setAutomationMode
+      tags: [Admin automation]
+      summary: Turn automated deployment off, to testing or on
+      description: |
+        DEP-1. 409 `conflict`, with a message that names what is missing, when
+        the mode would leave `off` with no form saved or no hook that receives
+        deployment requests. Requests already open run to their end whatever the
+        mode. Audited as `automation.mode`; setting the mode it already has
+        changes and audits nothing.
+      x-roles: admin
+      x-csrf: true
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AutomationModeBody'}
+      responses:
+        '200':
+          description: The mode now in force.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AutomationModeBody'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/automation/testers:
+    post:
+      operationId: addAutomationTester
+      tags: [Admin automation]
+      summary: Name a tester
+      description: |
+        DEP-27. While the mode is `testing`, only testers can use automated
+        deployment. Each refusal has `field` `email` and a message of its own:
+        400 `validation` for a blank email, one nobody has signed in with, one
+        that two active people share, a person who cannot acquire setups and
+        the built-in administrator; 409 `conflict` for a person who is a tester
+        already. Audited as `automation.tester_add`.
+      x-roles: admin
+      x-csrf: true
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: {type: string, description: The person's sign-in email; upper and lower case are the same., example: alice@example.com}
+              additionalProperties: false
+      responses:
+        '201':
+          description: The new tester.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AutomationTester'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/automation/testers/{id}:
+    delete:
+      operationId: removeAutomationTester
+      tags: [Admin automation]
+      summary: Remove a tester
+      description: |
+        DEP-27. `id` is the user's. Requests the person already made run to
+        their end. 404 when the user is not a tester. Audited as
+        `automation.tester_remove`.
+      x-roles: admin
+      x-csrf: true
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: Removed.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/automation/form:
+    get:
+      operationId: getAutomationForm
+      tags: [Admin automation]
+      summary: The deployment form and its revision
+      description: DEP-2. `revision` is 0 and `fields` is empty when no form is saved.
+      x-roles: admin
+      responses:
+        '200':
+          description: The saved form.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeploymentForm'}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      operationId: replaceAutomationForm
+      tags: [Admin automation]
+      summary: Replace the deployment form
+      description: |
+        DEP-2 to DEP-5. Replaces the whole form; the array order is the order
+        developers see. `revision` is the one the change was made from: 409
+        `form_changed`, and nothing saved, when the form was saved since. An
+        invalid definition is 400 `validation` with `field` such as
+        `fields[2].show_when.field` and a message that names the field by its
+        label. Audited as `automation.form_replace`. Returns the saved form with
+        its new revision.
+      x-roles: admin
+      x-csrf: true
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeploymentForm'}
+      responses:
+        '200':
+          description: The saved form.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeploymentForm'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/automation/test-request:
+    post:
+      operationId: sendTestRequest
+      tags: [Admin automation]
+      summary: Send a test request to the integration service
+      description: |
+        DEP-28. Checks the answers against the saved form and sends them to the
+        integration service as a developer's submit would be sent, marked as a
+        test. Nothing is scheduled and no hold is needed; the call is
+        logged, and an audit entry says who sent it and how it ended, without
+        an answer. Works in every value of the setting. How the test ended is
+        data, so the answer is 200 also when the service refused it or could not
+        be reached; it can take 30 seconds.
+
+        Answers the form refuses are 400 `validation` with `field` such as
+        `answers.build` and a message per field key in `details.fields`; the
+        service is not called. 409 `not_configured` when no form is saved or no
+        hook receives deployment requests.
+      x-roles: admin
+      x-csrf: true
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answers]
+              properties:
+                answers: {$ref: '#/components/schemas/DeploymentAnswers'}
+              additionalProperties: false
+      responses:
+        '200':
+          description: How the test ended.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeploymentTestResult'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/admin/automation/requests:
+    get:
+      operationId: listAutomationRequests
+      tags: [Admin automation]
+      summary: Open deployment requests and the last result of each setup
+      description: |
+        DEP-16. Every open request, oldest first, then the last result
+        of each setup: the request that ended last, leaving out one that was
+        only changed (`replaced`). Answers in every value of the setting. An ended
+        request is kept for 90 days, and longer while it is the latest of an
+        active hold. The answers of a request are read from
+        `GET /api/v1/deployment-requests/{id}`.
+      x-roles: admin
+      responses:
+        '200':
+          description: The requests.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AutomationRequestList'}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/v1/admin/collector:
     get:
       operationId: getCollector
@@ -2015,6 +2427,89 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/integration/deployment-requests:
+    get:
+      operationId: listOpenDeploymentRequests
+      tags: [Integration]
+      summary: Read every open deployment request
+      description: |
+        Scope `deployment_requests:read` (DEP-22). Every request that is
+        scheduled, due or in progress, and nothing else: one that is no longer
+        listed has ended. This is the authority; a service that misses an event
+        loses nothing. Secret answers are never here, only whether one was
+        given. While the setting is off the answer is 409 `not_configured`,
+        except that requests made earlier stay readable, with `mode` `off`,
+        until the last of them ends. It has no balance, ledger entry, other
+        setting or audit data.
+      x-roles: service
+      x-csrf: false
+      security:
+        - serviceToken: []
+      responses:
+        '200':
+          description: The open requests, oldest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OpenDeploymentRequests'}
+        '401':
+          $ref: '#/components/responses/ServiceUnauthenticated'
+        '403':
+          $ref: '#/components/responses/ServiceForbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/integration/deployment-requests/{id}/status:
+    post:
+      operationId: reportDeploymentStatus
+      tags: [Integration]
+      summary: Report the status of a deployment request
+      description: |
+        Scope `deployment_requests:write` (DEP-14, DEP-15). A `due` request can
+        become `in_progress`, `succeeded` or `failed`; one that is `in_progress`
+        can be reported so again with a new message, or `succeeded` or `failed`.
+        Checks run in this order: scope, the setting (409 `not_configured` while
+        it is off and no request is open), the body, then the request. 404
+        `not_found`: no such request; within 2 minutes of accepting one it means
+        "not stored yet", so try again. 409 `request_ended`: it has ended or was
+        cancelled. 409 `conflict`: it is still scheduled. 409 `stale_report`:
+        `observed_at` is older than the last accepted report's (an equal one is
+        accepted). An `observed_at` more than 2 minutes in the future is 400
+        `validation`. The message replaces the one before. A report changes the
+        request only: never its hold, its price or whether it is deployed.
+      x-roles: service
+      x-csrf: false
+      security:
+        - serviceToken: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeploymentStatusReport'}
+      responses:
+        '200':
+          description: The stored report.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeploymentStatusResult'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ServiceUnauthenticated'
+        '403':
+          $ref: '#/components/responses/ServiceForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     cookieAuth:
@@ -2157,6 +2652,14 @@ components:
         - hierarchy_too_deep
         - not_a_manager
         - no_own_tokens
+        - form_changed
+        - setup_not_held
+        - not_holder
+        - hold_ended
+        - request_open
+        - deployment_refused
+        - automation_unavailable
+        - request_ended
         - rate_limited
         - internal
       x-http-status:
@@ -2190,6 +2693,14 @@ components:
         hierarchy_too_deep: 409
         not_a_manager: 409
         no_own_tokens: 409
+        form_changed: 409
+        setup_not_held: 409
+        not_holder: 403
+        hold_ended: 409
+        request_open: 409
+        deployment_refused: 409
+        automation_unavailable: 409
+        request_ended: 409
         rate_limited: 429
         internal: 500
     Error:
@@ -2513,6 +3024,21 @@ components:
             name: {type: string}
         release_reason: {type: string, nullable: true}
         forced: {type: boolean, description: Released by an admin other than the holder.}
+        automation_available:
+          type: boolean
+          enum: [true]
+          description: >-
+            Only in `GET /api/v1/me/holds`, on an active hold, when automated deployment is available to the caller;
+            absent otherwise.
+        open_request:
+          type: object
+          description: Only in `GET /api/v1/me/holds`, while the hold has an open deployment request; absent otherwise.
+          required: [action, phase, run_at]
+          properties:
+            action: {type: string, enum: [deploy, undeploy]}
+            phase: {type: string, enum: [scheduled, due, in_progress]}
+            run_at: {type: string, format: date-time, nullable: true, description: The chosen time; null when submitted for now.}
+          additionalProperties: false
     LedgerEntryType:
       type: string
       enum: [allowance, grant, debit, expiry, carryover, reset, assignment, takeback]
@@ -2764,6 +3290,51 @@ components:
           type: object
           nullable: true
           description: Null for users who are not admins.
+        automation: {$ref: '#/components/schemas/SetupAutomation'}
+    SetupAutomation:
+      type: object
+      description: |
+        What the caller may do with automated deployment on this setup (DEP-1).
+        Absent when nothing applies: while the feature is not available to the
+        caller, on anyone else's hold and on a free setup that cannot be deployed
+        now. On a free setup it has only `can_acquire_and_deploy`. On the caller's
+        own hold it has `can_deploy`, `can_undeploy`, `request` and
+        `form_revision`; when the feature is not available to the caller it is
+        there only while the hold has an open request, without `form_revision`.
+      properties:
+        can_acquire_and_deploy: {type: boolean, enum: [true], description: Free setup only.}
+        can_deploy: {type: boolean}
+        can_undeploy: {type: boolean}
+        form_revision: {type: integer, format: int64, minimum: 1, description: Of the saved form.}
+        request:
+          description: The hold's latest request, open or ended; null when it has none.
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/SetupAutomationRequest'
+      additionalProperties: false
+    SetupAutomationRequest:
+      type: object
+      required: [id, action, phase, overdue, run_at, release_when_deleted, message, updated_at, can_change, can_cancel]
+      properties:
+        id: {type: integer, format: int64}
+        action: {type: string, enum: [deploy, undeploy]}
+        phase: {type: string, enum: [scheduled, due, in_progress, succeeded, failed, cancelled]}
+        overdue: {type: boolean, description: Due for 10 minutes or more without a report.}
+        run_at: {type: string, format: date-time, nullable: true, description: The chosen time; null when submitted for now.}
+        release_when_deleted: {type: boolean}
+        message: {type: string, nullable: true, maxLength: 500, description: The latest message of the integration service.}
+        updated_at: {type: string, format: date-time}
+        can_change: {type: boolean}
+        can_cancel: {type: boolean}
+        end_reason:
+          type: string
+          enum: [holder, admin, replaced, hold_released, hold_releasing, hold_transferred]
+          description: Why it was cancelled; present only on a cancelled request.
+        confirmed:
+          type: boolean
+          enum: [true]
+          description: A poll has agreed with the reported success (DEP-14); absent otherwise.
+      additionalProperties: false
     SetupList:
       type: object
       required: [setups, display_label_keys, label_index, summary, metering_description, reported_weights_enabled, pricing]
@@ -3304,6 +3875,381 @@ components:
           description: Recent failed event deliveries, newest first (up to 20).
           items: {$ref: '#/components/schemas/FailedDelivery'}
         queue_length: {type: integer, description: Events waiting in the in-memory delivery queue.}
+    AutomationModeBody:
+      type: object
+      required: [mode]
+      properties:
+        mode: {$ref: '#/components/schemas/AutomationMode'}
+      additionalProperties: false
+    AutomationMode:
+      type: string
+      enum: ['off', testing, 'on']
+      description: Who can use automated deployment. `off`, nobody; `testing`, the testers; `on`, everyone who can acquire setups.
+    AutomationTester:
+      type: object
+      required: [id, name, email]
+      properties:
+        id: {type: integer, format: int64, description: The user's id.}
+        name: {type: string, description: Display name; never empty., example: Alice Example}
+        email: {type: string, example: alice@example.com}
+      additionalProperties: false
+    AutomationStatus:
+      type: object
+      required: [mode, form, receiver, service_accounts, provider_configured, last_test, testers, tester_requests, calls]
+      properties:
+        mode: {$ref: '#/components/schemas/AutomationMode'}
+        form:
+          type: object
+          required: [saved, field_count, updated_at]
+          properties:
+            saved: {type: boolean}
+            field_count: {type: integer, minimum: 0, description: A saved form can have none.}
+            updated_at: {type: string, format: date-time, nullable: true, description: When it was last saved.}
+          additionalProperties: false
+        receiver:
+          type: object
+          description: The hook of the config file that receives deployment requests.
+          required: [configured, name]
+          properties:
+            configured: {type: boolean}
+            name: {type: string, nullable: true, example: webhook}
+          additionalProperties: false
+        service_accounts:
+          type: array
+          description: |
+            The enabled service accounts that hold both
+            `deployment_requests:read` and `deployment_requests:write`, by name.
+            Hourglass cannot know which of them is the integration service.
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: integer, format: int64}
+              name: {type: string}
+            additionalProperties: false
+        provider_configured:
+          type: boolean
+          description: Without a provider no setup is ever reported deployed.
+        last_test:
+          description: The latest test request of the last 90 days; null when there is none.
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/AutomationCall'
+        testers:
+          type: array
+          description: In the order they were added. Kept, without effect, while the mode is not `testing`.
+          items: {$ref: '#/components/schemas/AutomationTester'}
+        tester_requests:
+          type: object
+          description: How the requests made while the mode was `testing` ended.
+          required: [completed, failed]
+          properties:
+            completed: {type: integer, minimum: 0}
+            failed: {type: integer, minimum: 0}
+          additionalProperties: false
+        calls:
+          type: array
+          description: The latest calls to the integration service, newest first.
+          maxItems: 20
+          items: {$ref: '#/components/schemas/AutomationCall'}
+      additionalProperties: false
+    AutomationCall:
+      type: object
+      description: How one call to the integration service ended. What was sent is not kept.
+      required: [id, at, kind, action, setup, by, outcome, reason, message, duration_ms]
+      properties:
+        id: {type: integer, format: int64}
+        at: {type: string, format: date-time}
+        kind: {type: string, enum: [submit, change, test]}
+        action: {type: string, enum: [deploy, undeploy]}
+        setup: {type: string, nullable: true, description: Name of the setup; null for a test.}
+        by: {type: string, nullable: true, description: Display name of the person who made the call., example: Alice Example}
+        outcome: {type: string, enum: [accepted, refused, not_delivered]}
+        reason:
+          type: string
+          nullable: true
+          enum: [unreachable, timeout, certificate, status, invalid_reply, null]
+          description: Why it was not delivered; null for any other outcome.
+        message:
+          type: string
+          nullable: true
+          maxLength: 200
+          description: "`HTTP 502` or the like when `reason` is `status`; null for any other call. What the service said when it refused is not kept."
+        duration_ms: {type: integer, format: int64, minimum: 0}
+      additionalProperties: false
+    AutomationRequestList:
+      type: object
+      required: [requests]
+      properties:
+        requests:
+          type: array
+          items: {$ref: '#/components/schemas/AutomationRequest'}
+      additionalProperties: false
+    AutomationRequest:
+      type: object
+      description: A deployment request in the admin's list.
+      required: [id, setup_id, setup_name, holder, action, phase, overdue, run_at, due_at, updated_at, message]
+      properties:
+        id: {type: integer, format: int64}
+        setup_id: {type: integer, format: int64}
+        setup_name: {type: string, example: lab-03}
+        holder:
+          type: object
+          description: The person who made the request.
+          required: [id, name]
+          properties:
+            id: {type: integer, format: int64}
+            name: {type: string, description: Display name; never empty., example: Alice Example}
+          additionalProperties: false
+        action: {type: string, enum: [deploy, undeploy]}
+        phase: {type: string, enum: [scheduled, due, in_progress, succeeded, failed, cancelled]}
+        overdue: {type: boolean, description: Due for 10 minutes or more without a report.}
+        run_at: {type: string, format: date-time, nullable: true, description: The chosen time; null when submitted for now.}
+        due_at: {type: string, format: date-time, nullable: true, description: When it became due; null when it never did.}
+        updated_at: {type: string, format: date-time}
+        message: {type: string, nullable: true, maxLength: 500, description: The latest message of the integration service.}
+        end_reason:
+          type: string
+          enum: [holder, admin, replaced, hold_released, hold_releasing, hold_transferred]
+          description: Why it was cancelled; present only on a cancelled request.
+        end_note: {type: string, maxLength: 500, description: The reason the admin gave; present only when an admin ended it.}
+      additionalProperties: false
+    DeploymentForm:
+      type: object
+      description: The form a developer fills in to ask for a deployment (docs/design/deployment-requests.md, B1).
+      required: [revision, fields]
+      properties:
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Goes up by one with every save; 0 when no form is saved.
+        fields:
+          type: array
+          maxItems: 50
+          items: {$ref: '#/components/schemas/DeploymentFormField'}
+      additionalProperties: false
+    DeploymentFormField:
+      type: object
+      required: [key, label, type]
+      properties:
+        key:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{0,39}$'
+          description: Unique in the form. The integration service receives the answer under this key.
+          example: channel
+        label: {type: string, minLength: 1, maxLength: 80, example: Channel}
+        type: {type: string, enum: [text, choice, secret, checkbox]}
+        required:
+          type: boolean
+          description: |
+            Absent in a request means false; always present in a response. Never
+            true for a secret. For a checkbox it means the box must be ticked.
+        help: {type: string, maxLength: 300}
+        choices:
+          type: array
+          description: The values of a `choice`, which has at least one; on no other type.
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items: {type: string, minLength: 1, maxLength: 500}
+        presets:
+          type: array
+          description: Named alternatives to typing, on a `text` field only.
+          maxItems: 50
+          items: {$ref: '#/components/schemas/DeploymentFormPreset'}
+        default:
+          description: |
+            What the field starts with: one of the choices for `choice`; a text
+            or a preset for `text`; a boolean for `checkbox`. Never on a secret.
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: boolean
+            - type: object
+              required: [preset]
+              properties:
+                preset: {type: string, description: Key of one of the field's presets.}
+              additionalProperties: false
+        show_when: {$ref: '#/components/schemas/DeploymentFormCondition'}
+      additionalProperties: false
+    DeploymentFormPreset:
+      type: object
+      required: [key, label]
+      properties:
+        key:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{0,39}$'
+          description: Unique within the field.
+          example: latest_passed
+        label: {type: string, minLength: 1, maxLength: 80, example: Latest that passed checks}
+      additionalProperties: false
+    DeploymentFormCondition:
+      type: object
+      description: The field shows only while another field is shown and has one of these values.
+      required: [field, any_of]
+      properties:
+        field: {type: string, description: Key of another field of type `choice` or `checkbox`., example: channel}
+        any_of:
+          type: array
+          minItems: 1
+          description: Values of that field; `true` and `false`, as strings, for a checkbox.
+          items: {type: string}
+      additionalProperties: false
+    DeploymentAnswers:
+      type: object
+      description: The answer to each shown field, by field key. A field with no answer is left out.
+      additionalProperties: {$ref: '#/components/schemas/DeploymentAnswer'}
+      example: {channel: {choice: next}, build: {preset: latest_passed}, keep_logs: {checked: true}}
+    DeploymentAnswer:
+      type: object
+      description: Exactly one member, which says what kind of answer it is, so a preset is never mistaken for typed text.
+      minProperties: 1
+      maxProperties: 1
+      properties:
+        choice: {type: string, description: One of the field's choices.}
+        text: {type: string, maxLength: 500}
+        preset: {type: string, description: Key of one of the field's presets.}
+        secret:
+          type: string
+          maxLength: 500
+          description: Passed to the integration service and never kept. Blank means the service's default.
+        checked: {type: boolean}
+      additionalProperties: false
+    DeploymentRequestCreate:
+      type: object
+      required: [action]
+      properties:
+        action: {type: string, enum: [deploy, undeploy]}
+        hold_id:
+          type: integer
+          format: int64
+          description: The caller's hold the page showed. When it has ended the answer is `hold_ended`.
+        form_revision:
+          type: integer
+          format: int64
+          description: Revision of the form the answers were given to. Required for a deploy, absent for an undeploy.
+        answers: {$ref: '#/components/schemas/DeploymentAnswers'}
+        run_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When to do it, with any UTC offset; stored in UTC. Null or absent means now.
+        release_when_deleted:
+          type: boolean
+          description: For an undeploy, whether to release the setup once it is no longer deployed.
+        replaces:
+          type: integer
+          format: int64
+          nullable: true
+          description: The scheduled request of the same hold that this one changes.
+      additionalProperties: false
+    DeploymentRequestCancel:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          description: Required from an admin who is not the holder; refused from a holder who is not an admin.
+      additionalProperties: false
+    DeploymentRequest:
+      type: object
+      description: A deployment request as its holder and the admins read it. It never has a secret, only whether one was given.
+      required: [id, replaces, action, phase, overdue, run_at, due_at, created_at, updated_at, release_when_deleted, hold_id, setup_id, setup_name, fields, answers, status]
+      properties:
+        id: {type: integer, format: int64}
+        replaces: {type: integer, format: int64, nullable: true, description: The request this one changed.}
+        action: {type: string, enum: [deploy, undeploy]}
+        phase: {type: string, enum: [scheduled, due, in_progress, succeeded, failed, cancelled]}
+        overdue: {type: boolean, description: Due for 10 minutes or more without a report.}
+        run_at: {type: string, format: date-time, nullable: true, description: The chosen time; null when submitted for now.}
+        due_at: {type: string, format: date-time, nullable: true, description: When it became due; null while it is scheduled.}
+        created_at: {type: string, format: date-time, description: When it was stored.}
+        updated_at: {type: string, format: date-time}
+        release_when_deleted: {type: boolean}
+        hold_id: {type: integer, format: int64}
+        setup_id: {type: integer, format: int64}
+        setup_name: {type: string, example: lab-03}
+        fields:
+          type: array
+          description: The fields that were shown when it was submitted, with the labels of that time.
+          items: {$ref: '#/components/schemas/DeploymentRequestField'}
+        answers:
+          type: object
+          description: The answer to each field, by field key.
+          additionalProperties: {$ref: '#/components/schemas/DeploymentRequestAnswer'}
+        status:
+          type: object
+          nullable: true
+          description: The latest report of the integration service; null before the first.
+          required: [message, observed_at, received_at, resolved]
+          properties:
+            message: {type: string, nullable: true}
+            observed_at: {type: string, format: date-time, nullable: true}
+            received_at: {type: string, format: date-time, nullable: true}
+            resolved:
+              type: object
+              description: What the service resolved an answer to, by field key.
+              additionalProperties: {type: string}
+          additionalProperties: false
+        end_reason:
+          type: string
+          enum: [holder, admin, replaced, hold_released, hold_releasing, hold_transferred]
+          description: Why it was cancelled; present only on a cancelled request.
+        end_note: {type: string, maxLength: 500, description: The reason the admin gave; present only when an admin ended it.}
+      additionalProperties: false
+    DeploymentRequestField:
+      type: object
+      required: [key, label, type]
+      properties:
+        key: {type: string, example: channel}
+        label: {type: string, example: Channel}
+        type: {type: string, enum: [text, choice, secret, checkbox]}
+        presets:
+          type: array
+          items: {$ref: '#/components/schemas/DeploymentFormPreset'}
+      additionalProperties: false
+    DeploymentRequestAnswer:
+      type: object
+      description: Exactly one member. A secret has only `secret_given`.
+      minProperties: 1
+      maxProperties: 1
+      properties:
+        choice: {type: string}
+        text: {type: string}
+        preset: {type: string, description: Key of one of the field's presets.}
+        checked: {type: boolean}
+        secret_given: {type: boolean}
+      additionalProperties: false
+    DeploymentTestResult:
+      type: object
+      required: [outcome, message, fields, reason, duration_ms]
+      properties:
+        outcome: {type: string, enum: [accepted, refused, not_delivered]}
+        message:
+          type: string
+          nullable: true
+          maxLength: 500
+          description: Why the service refused, with every submitted secret replaced by `[redacted]`; null for any other outcome.
+        fields:
+          type: object
+          description: The service's messages by field key, redacted the same way; empty unless it refused.
+          additionalProperties: {type: string, maxLength: 500}
+        reason:
+          type: string
+          nullable: true
+          enum: [unreachable, timeout, certificate, status, invalid_reply, null]
+          description: |
+            Why the request was not delivered; null for any other outcome.
+            `invalid_reply`: a success status without a decision in the body.
+        http_status:
+          type: integer
+          minimum: 100
+          maximum: 999
+          description: The status the service answered with; present only when `reason` is `status`.
+          example: 502
+        duration_ms: {type: integer, format: int64, minimum: 0}
+      additionalProperties: false
     AuditEntry:
       type: object
       required: [id, actor, action, target, before, after, created_at]
@@ -3333,7 +4279,7 @@ components:
     ServiceScope:
       type: string
       description: What a service account may call (one integration route each).
-      enum: [state:read, pressure:write, deployments:write, holds:release, weights:write]
+      enum: [state:read, pressure:write, deployments:write, holds:release, weights:write, deployment_requests:read, deployment_requests:write]
     ServiceToken:
       type: object
       description: A token as listed. The token itself is shown only once, when issued.
@@ -3558,6 +4504,99 @@ components:
           type: array
           description: Reported names that match no setup.
           items: {type: string}
+    OpenDeploymentRequests:
+      type: object
+      required: [server_time, mode, overdue_after_seconds, requests]
+      properties:
+        server_time: {type: string, format: date-time}
+        mode: {type: string, enum: ['off', testing, 'on'], description: "`off` only while requests made earlier are still open."}
+        overdue_after_seconds: {type: integer, description: How long a request may be due without a report before it is overdue., example: 600}
+        requests:
+          type: array
+          items: {$ref: '#/components/schemas/OpenDeploymentRequest'}
+      additionalProperties: false
+    OpenDeploymentRequest:
+      type: object
+      description: An open request as the integration service reads it, here and in the `deployment_request.*` events.
+      required: [id, replaces, action, phase, overdue, run_at, due_at, created_at, release_when_deleted, answers, status, user, setup, hold]
+      properties:
+        id: {type: integer, format: int64}
+        replaces: {type: integer, format: int64, nullable: true, description: The request this one changed.}
+        action: {type: string, enum: [deploy, undeploy]}
+        phase: {type: string, enum: [scheduled, due, in_progress]}
+        overdue: {type: boolean, description: Due for `overdue_after_seconds` or more without a report.}
+        run_at: {type: string, format: date-time, nullable: true, description: The chosen time; null when submitted for now.}
+        due_at: {type: string, format: date-time, nullable: true, description: When it became due; null while it is scheduled.}
+        created_at: {type: string, format: date-time, description: When it was stored.}
+        release_when_deleted: {type: boolean}
+        answers:
+          type: object
+          description: The answer to each field, by field key.
+          additionalProperties: {$ref: '#/components/schemas/DeploymentRequestAnswer'}
+        status:
+          type: object
+          nullable: true
+          description: The latest report; null before the first.
+          required: [message, observed_at, received_at, resolved]
+          properties:
+            message: {type: string, nullable: true}
+            observed_at: {type: string, format: date-time, nullable: true}
+            received_at: {type: string, format: date-time, nullable: true}
+            resolved:
+              type: object
+              additionalProperties: {type: string}
+          additionalProperties: false
+        user:
+          type: object
+          description: The holder.
+          required: [id, username, email, name]
+          properties:
+            id: {type: integer, format: int64}
+            username: {type: string}
+            email: {type: string}
+            name: {type: string}
+          additionalProperties: false
+        setup:
+          type: object
+          required: [name, labels, details]
+          properties:
+            name: {type: string, example: lab-03}
+            labels: {$ref: '#/components/schemas/Labels'}
+            details: {type: object, nullable: true, additionalProperties: true}
+          additionalProperties: false
+        hold:
+          type: object
+          required: [id, acquired_at]
+          properties:
+            id: {type: integer, format: int64}
+            acquired_at: {type: string, format: date-time}
+          additionalProperties: false
+      additionalProperties: false
+    DeploymentStatusReport:
+      type: object
+      required: [phase]
+      properties:
+        phase: {type: string, enum: [in_progress, succeeded, failed]}
+        message: {type: string, maxLength: 500, description: For a person; shown as plain text. Never put a secret in it.}
+        observed_at: {type: string, format: date-time, description: Defaults to the time of receipt.}
+        resolved:
+          type: object
+          description: |
+            What the service resolved an answer to, by field key. Keys are
+            fields of the request that are not secret. It replaces the values
+            reported earlier; without it they stay.
+          additionalProperties: {type: string, maxLength: 500}
+          example: {build: 1.2.3}
+      additionalProperties: false
+    DeploymentStatusResult:
+      type: object
+      required: [id, phase, observed_at, received_at]
+      properties:
+        id: {type: integer, format: int64}
+        phase: {type: string, enum: [in_progress, succeeded, failed]}
+        observed_at: {type: string, format: date-time}
+        received_at: {type: string, format: date-time}
+      additionalProperties: false
     IntegrationState:
       type: object
       required: [server_time, poll, pressure, deployments, weights, setups]
@@ -3603,14 +4642,24 @@ components:
     ErrorDetails:
       type: object
       description: |
-        Figures some error codes come with (manager roles); absent for every
-        other error. `team_tokens_insufficient`: `team_tokens_left`.
+        What some error codes come with; absent for every other error. `team_tokens_insufficient`: `team_tokens_left`.
         `exceeds_max`: `max_tokens`, `mode`. `nothing_to_take_back`:
         `reason_code`, `mode`. `setting_changed`: `max_tokens`, `mode`,
         `reason_code`. `has_team_members`: `direct_report_count`.
         `hierarchy_cycle`: `user_id`, `manager_id`. `hierarchy_too_deep`:
         `max_depth`. `conflict` on a team change: `current_manager_id`.
+        `validation` of deployment answers: `fields`. `deployment_refused`:
+        `fields`, the service's messages, absent when it sent none.
+        `automation_unavailable`: `reason`, for admins only.
       properties:
+        fields:
+          type: object
+          description: A message per field key of the deployment form.
+          additionalProperties: {type: string}
+        reason:
+          type: string
+          enum: [unreachable, timeout, certificate, status, invalid_reply]
+          description: Why the request was not delivered, as in the result of a test request.
         team_tokens_left: {$ref: '#/components/schemas/Tokens'}
         max_tokens: {$ref: '#/components/schemas/Tokens'}
         mode: {$ref: '#/components/schemas/TakeBackMode'}

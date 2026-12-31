@@ -5,7 +5,7 @@ This guide is for the engineer or AI agent who installs Hourglass in a customer 
 It has three parts. Do them in order.
 
 1. [Part 1: Set up Hourglass](#part-1-set-up-hourglass). Run the container over HTTPS, with its data on a volume.
-2. [Part 2: Build the integration service](#part-2-build-the-integration-service). Report deployments and pressure, optionally report weights, react to events, reconcile.
+2. [Part 2: Build the integration service](#part-2-build-the-integration-service). Report deployments and pressure, optionally report weights, react to events, reconcile, and optionally carry out deployment requests.
 3. [Part 3: Verify and go live](#part-3-verify-and-go-live).
 
 [Deploying Hourglass](deploying.md) is the full operator reference (every setting, OIDC, backup, upgrade). You need it only for something this guide does not cover.
@@ -18,22 +18,28 @@ It has three parts. Do them in order.
 - **Do not make these changes without being asked:** turning `enforcement` on, deleting the data volume (`docker volume rm`, `docker compose down -v`), force-releasing a user's hold, or changing roles and balances.
 - **Hourglass never touches the infrastructure.** Deploying and tearing down is your service's job, and it is the only part that can damage something. Build it to do nothing when it is unsure.
 - **Do not turn reported weights on, change their limits, or set a weight override without being asked.** They change what users are charged. The admin chooses the maximum weight; you ask for it.
+- **Do not turn automated deployment on, or change its form or its testers, without being asked.** It changes what every developer sees. A deployment request carries what a developer typed, passwords included: never log its body.
 - **If an integration already runs here,** read [If you already run an integration](#if-you-already-run-an-integration) first. It says what the newest release adds and the steps to adopt it.
 - The examples use `curl`, `jq` and `openssl`. `$HOURGLASS` is the base URL, for example `https://hourglass.example.com`, with no trailing slash.
 
 ## If you already run an integration
 
-This section is for a service that was built against an earlier release and already reports deployments and pressure. The newest release adds one optional job, [Report weights](#report-weights): your service can tell Hourglass what each setup costs per hour, so the price follows what the setup currently reserves.
+This section is for a service that was built against an earlier release and already reports deployments and pressure. Two optional jobs are new since then. Take up either, both or none:
+
+- [Report weights](#report-weights): your service can tell Hourglass what each setup costs per hour, so the price follows what the setup currently reserves.
+- [Carry out deployment requests](#carry-out-deployment-requests), in the newest release: developers ask for a deploy or an undeploy in Hourglass, with a form that an admin defines, and your service accepts, carries out and reports each request.
 
 **What stays the same.** After the upgrade your service works unchanged, with no configuration change on either side.
 
 - Every existing call takes the same request and gives the same answer. Fields were added to responses and none was removed or renamed.
 - `GET /api/v1/integration/state` gains a top-level `weights` object and a `weight` object on every setup. If your parser rejects unknown fields, relax it before the upgrade.
 - Charges are the same as before for as long as reported weights stay off, and they are off until an admin turns them on.
-- Your token and its scopes are unchanged. No existing account gains the new scope.
+- Automated deployment is off until an admin turns it on. While it is off no user sees anything new. Your service is asked about a request only when the operator marks its webhook as the receiver.
+- Your token and its scopes are unchanged. No existing account gains a new scope.
+- New event types can appear. A webhook without `types` receives every type, so it also gets `deployment_request.due` and `deployment_request.cancelled` once people use automated deployment. Answer 2xx to a type you do not know, and ignore it.
 - Release v1.7.0 adds the Manager role. Nothing in the integration API changes (it exposes no roles or balances), but the webhook payloads can show it: `user.roles` can now contain `manager`, and the `users` count of `period.closed` counts the people for whom the month-end job wrote a row. Treat a role value you do not know as valid.
 
-**What is new.**
+**What is new with reported weights.**
 
 | New | What it is |
 | --- | --- |
@@ -43,7 +49,7 @@ This section is for a service that was built against an earlier release and alre
 | `weights` and `weight` in the state | What Hourglass holds and what it applies to each setup, with the reason when a reported weight is not applied |
 | A per-setup weight override | An admin can pin one setup's weight above your report |
 
-**Steps to adopt it.** Do them in order. Steps 1 to 3 are the admin's; ask for them.
+**Steps to adopt reported weights.** Do them in order. Steps 1 to 3 are the admin's; ask for them.
 
 1. **Upgrade Hourglass.** Take a backup first: the upgrade migrates the database and only the backup goes back. See [the upgrade notes](deploying.md#upgrade).
 2. **Add `weights:write` to your service account** in Admin, Service accounts. The token you already use keeps working and has the scope from then on; you do not need a new one. Until then the route answers `403 forbidden`.
@@ -55,12 +61,30 @@ This section is for a service that was built against an earlier release and alre
 8. **Alert on every `400` from the weights route and on `weights.expires_at` in the past.** A refused or expired weights report stops no charging and fails no poll: prices go back to the rate rules without any other signal.
 9. **Verify** with step 7 of [Verify end to end](#verify-end-to-end).
 
-**What can surprise you.**
+**What can surprise you with reported weights.**
 
 - A setup you leave out, cannot size, or report after `max_age` is charged at the rate-rule price, not at zero and not at its last reported weight. Hourglass does not remember a weight that is no longer reported.
 - A poll charges the whole interval since the previous poll at the weight it finds at that moment. A weight that changes between two polls prices the whole interval at the newer value.
 - A weight above the admin's maximum refuses the whole report. It is not clamped.
 - If you stop reporting weights, nothing breaks: prices return to the rate rules after `max_age`. To stop for good, ask the admin to turn the setting off as well.
+
+**What is new with automated deployment requests.**
+
+| New | What it is |
+| --- | --- |
+| `deployment_requests: true` in the webhook's config | Marks your webhook as the receiver: Hourglass asks it to accept or refuse each request |
+| `GET /api/v1/integration/deployment-requests` | The open requests. Needs the scope `deployment_requests:read` |
+| `POST /api/v1/integration/deployment-requests/{id}/status` | Your report of how a request goes. Needs the scope `deployment_requests:write` |
+| The events `deployment_request.due` and `deployment_request.cancelled` | A scheduled request has reached its time, or an open one has ended |
+| Admin, Automation | Where the admin writes the form, sends a test request and turns the feature on |
+
+**Steps to adopt automated deployment requests.** Do them in order.
+
+1. **Upgrade Hourglass**, with a backup first ([the upgrade notes](deploying.md#upgrading-to-v1100-automated-deployment-requests-migration-0012)).
+2. **Read [Carry out deployment requests](#carry-out-deployment-requests)** and build the job. Ask the admin for the two new scopes on your service account. Your service keeps working as before until step 4.
+3. **Agree on the form** with the admin, who saves it.
+4. **Stop deploying on `hold.acquired`** and stop deploying held setups in your reconciliation, and in the same change ask the operator to mark your webhook as the receiver and restart Hourglass. From then on people who do not have the feature yet deploy by hand, so do this when testing is about to start.
+5. **Ask the admin for a test request**, then for testers, and only then for everyone. **Verify** with step 8 of [Verify end to end](#verify-end-to-end).
 
 ## What to find out first
 
@@ -73,6 +97,7 @@ This section is for a service that was built against an earlier release and alre
 | What are the setups called? | Your service reports setups by exactly these names | Use the names people already use for the environments |
 | What does "deployed" mean, and how is lab pressure measured? | You implement both in Part 2 | Deployed: the environment's resources exist. Pressure: the highest of CPU, memory and storage use, 0 to 1 |
 | Where does your service run, and at what URL can Hourglass reach it? | Hourglass posts events to it | Next to Hourglass, on the same Docker network |
+| Should developers ask for a deployment themselves, with a form, or is every acquired setup deployed? | It decides whether your service deploys on `hold.acquired` or [carries out deployment requests](#carry-out-deployment-requests) | Deploy on `hold.acquired` |
 | Where do backups go? | The database is one file on one volume | Ask. Off the host |
 
 ## What Hourglass does and what you do
@@ -82,11 +107,12 @@ This section is for a service that was built against an earlier release and alre
 | Keeps the list of setups, who holds each one, and every user's token balance | Knows what is really deployed in your infrastructure |
 | Charges holders every poll (5 minutes by default), faster when the lab is contended | Measures how contended the lab is |
 | Tells you when a user acquires a setup or asks to release one | Deploys and tears down in response |
+| Can let developers ask for a deployment, and passes each request on | Accepts or refuses it, carries it out, and says how it went |
 | Never touches your infrastructure | Never touches Hourglass's database |
 
 A **setup** is one shared lab environment, identified by a name such as `lab-03`. A **hold** is one user holding one setup. Your service always refers to a setup by its Hourglass name.
 
-## The five jobs
+## The six jobs
 
 | Job | Call | How often |
 | --- | --- | --- |
@@ -95,8 +121,9 @@ A **setup** is one shared lab environment, identified by a name such as `lab-03`
 | Report weights (optional) | `PUT /api/v1/integration/weights` | Every 60 seconds, if the admin has turned reported weights on |
 | React to events | Receive webhooks from Hourglass | As they arrive |
 | Reconcile | `GET /api/v1/integration/state` | At startup and every 5 minutes |
+| Carry out deployment requests (optional) | Answer the request Hourglass sends, `GET /api/v1/integration/deployment-requests`, `POST .../{id}/status` | As they arrive, and a read every 10 to 60 seconds |
 
-Only the first two are required to make metering work. Report weights when the price of a setup should follow what the setup currently reserves. Add the others when you want Hourglass to drive deployment and teardown.
+Only the first two are required to make metering work. Report weights when the price of a setup should follow what the setup currently reserves. Add events and reconciliation when you want Hourglass to drive deployment and teardown, and deployment requests when developers should choose what is deployed and when.
 
 **Reporting more often than every 60 seconds gains nothing.** Hourglass reads your latest report once per poll. Reporting less often than every few minutes is dangerous: see [If you stop reporting](#if-you-stop-reporting).
 
@@ -163,7 +190,7 @@ hooks:
       types: [hold.acquired, hold.releasing, hold.released, poll.failed]
 ```
 
-The file now holds the webhook secret and uid 65532 must read it: `sudo chown 65532:65532 config.yaml && sudo chmod 600 config.yaml`. An unknown key anywhere in the file stops the start, so do not add keys that this guide or [the reference](deploying.md#configuration-reference) does not name.
+The file now holds the webhook secret and uid 65532 must read it: `sudo chown 65532:65532 config.yaml && sudo chmod 600 config.yaml`. An unknown key anywhere in the file stops the start, so do not add keys that this guide or [the reference](deploying.md#configuration-reference) does not name. If your service will carry out deployment requests, the webhook gets [one more key](#what-an-admin-sets-up).
 
 `seed.yaml` creates the first setups and rate rules (`chmod 644 seed.yaml`; it holds no secret). It is read once, on the first start of an empty database, and never again:
 
@@ -274,6 +301,8 @@ ACCOUNT=$(curl -sS -b cookies.txt -H "X-CSRF-Token: $CSRF" -H 'Content-Type: app
 | `weights:write` | Reporting weights. Only the weights route accepts it, and no other scope allows that route. Leave it out if you do not report weights |
 | `state:read` | Reading setups and holds |
 | `holds:release` | Releasing a hold after your automation tears a setup down |
+| `deployment_requests:read` | Reading the open deployment requests. Leave it and the next one out if you do not [carry them out](#carry-out-deployment-requests) |
+| `deployment_requests:write` | Reporting how a deployment request goes |
 
 - Give the account only the scopes your service uses.
 - The token (`hgsa_`, the token id, then 64 hex characters) appears only in that one response. Hourglass keeps a hash and cannot show it again. If you lose it, issue another.
@@ -462,11 +491,11 @@ Rules:
 - **The weight should describe what the setup reserves, not live utilisation.** Report its provisioned size: the memory and storage it holds, not how busy it is. A weight that follows CPU load would make a user pay more for using the setup they hold. Hourglass cannot check this; it is yours to get right.
 - **Send the complete set, from one service, every time.** The list replaces the stored report whole. A setup you leave out has no reported weight and falls back to the admin's rate rules. An empty list, `{"weights": []}`, is valid and means no setup has one. A missing or `null` `weights` is a `400`. Do not have two services each report part of the set: the last report wins and the other's setups fall back.
 - **Send weights before deployments.** The two reports are separate calls and a poll can run between them. See the next rule for why the order matters at the end of a hold.
-- **Keep reporting a setup's weight until its `hold` is `null` in the state.** A setup left out of the report is charged at the rate-rule price while it is held, including the last interval of a release: when a user releases, Hourglass charges the interval up to the poll that sees the setup gone, and if your service already dropped the setup from its weights report at teardown, that interval is charged at the rate-rule price. Stop reporting the weight only after the hold has ended.
+- **Keep reporting a setup's weight until its `hold` is `null` in the state.** A setup left out of the report is charged at the rate-rule price while it is held, including the last interval of a release: when a user releases, Hourglass charges the interval up to the poll that sees the setup gone, and if your service already dropped the setup from its weights report at teardown, that interval is charged at the rate-rule price. Stop reporting the weight only after the hold has ended. (After an [undeploy that keeps the hold](#undeploy-and-release), stop once a poll has seen the setup gone.)
 - **If you cannot size a setup, leave it out. Never send 0 in its place.** A weight of 0 is valid, when the admin's minimum allows it, and means the setup is free; a setup you could not size is not free. Leaving it out sends it to the rate rules.
 - **A weight is a number, not a string.** `1.15` is accepted; `"1.15"` is refused, as are `null`, `true`, and a number too large for a 64-bit float. The weight must be finite and between the admin's `min` and `max`, both inclusive. `-0` counts as 0. A value above `max` is refused whole, not clamped: the most likely cause is a bug in your service, and Hourglass does not charge the top price for a bug.
 - **A report is accepted or refused as a whole.** One invalid entry refuses the report, nothing is stored, and the previous report stays in force until it expires.
-- A weight may be reported for any setup, whether it is deployed or not, held or free, enabled or disabled. If you report only deployed setups, a free setup shows its rate-rule price in the Setups list and in the acquire dialog, and the price changes once it is deployed. To avoid that, report every setup you can size.
+- A weight may be reported for any setup, whether it is deployed or not, held or free, enabled or disabled. If you report only deployed setups, a free setup shows its rate-rule price in the Setups list and in the acquire dialog, and the price changes once it is deployed. To avoid that, report every setup you can size. The exception is a service that [carries out deployment requests](#undeploy-and-release): it reports a weight only while a setup is deployed.
 - `setup` is the Hourglass setup name, exactly, a non-empty string, not repeated in one report.
 - An entry holds only `setup`, `weight` and `attributes`. Any other field in an entry is refused. (The top-level keys of the body are matched without regard to case, as in the other two reports; the keys inside an entry are strict.)
 - `attributes` is optional: at most 16 entries, keys of 1 to 63 lowercase letters, digits, `.`, `_`, `/` or `-` that start and end with a letter or digit, and string values of at most 63 characters. Hourglass stores them, returns them and shows them in a setup's details on the Setups page and in the acquire dialog. It never interprets them, and no rate rule or filter matches them. They are returned and shown while the entry is usable (the report has not expired and the weight is within the admin's limits), also when the admin's weight override pins the setup's weight.
@@ -579,11 +608,12 @@ Times are RFC 3339 in UTC; `time` may carry fractional seconds of any length, so
 | Event | Meaning | What to do |
 | --- | --- | --- |
 | `hold.acquiring` | A user is about to acquire. Sent inside their request, and only if you add it to `types` | Optional. Reply 2xx to allow. Reply non-2xx to refuse; the first 200 bytes of your reply body are shown to the user |
-| `hold.acquired` | The hold exists | Start deploying the setup for `user` |
+| `hold.acquired` | The hold exists | Start deploying the setup for `user`. **If you carry out deployment requests, do nothing**: deploy only what a request asks for |
 | `hold.releasing` | The user asked to release a setup that is still deployed | Start tearing the setup down |
 | `hold.released` | The hold has ended: the user released it, an admin forced it, a service account released it, or a poll completed a pending release | Make sure the setup is torn down; free anything you kept for it |
 | `hold.deployed`, `hold.metering_started` | Hourglass saw your report and began charging | Nothing required. Add them to `types` if you want them |
 | `poll.failed` | A poll failed; `data.error` says why | Alert if it mentions a missing or expired report |
+| `deployment_request.due`, `deployment_request.cancelled` | A deployment request has reached its time, or ended without a result | Only for a service that carries out requests: [Changes, cancels and the two events](#changes-cancels-and-the-two-events) |
 
 Requirements for your receiver:
 
@@ -597,7 +627,10 @@ Requirements for your receiver:
   ok = hmac.compare_digest(want, request.headers["X-Hourglass-Signature"])
   ```
 
-- **Make every handler idempotent.** Key your work on `hold.id`.
+  Answer `401` when the header is missing or wrong, and do nothing else with the body. Any status outside 200 to 299 has the same effect. Hourglass does not try again: an event is recorded as failed, and for a [deployment request](#carry-out-deployment-requests) nothing is stored and the developer reads "Automation is unavailable". When this happens to every call, the secret on your side is not the one in the config file. The admin's test request then shows the reason `status` with your `401`.
+
+- **Make every handler idempotent.** Key your work on `hold.id`, and the work of a deployment request on the request's `id`.
+- **Answer 2xx to an event type you do not know**, and ignore it. Later releases can add types.
 - **Do not rely on receiving every event, or on their order across holds.** Each is delivered at most once and never retried. If your receiver is down, the event is gone. Reconciliation, below, is what makes the integration correct.
 - The `X-Hourglass-Event` header carries the event type. The body's `Content-Type` is `application/json`.
 - `hold.releasing` is sent only when the setup was still reported deployed at the last poll. Right after Hourglass restarts, before its first successful poll, a user's release is immediate and you get only `hold.released`. Treat the state response as the authority.
@@ -642,6 +675,8 @@ At startup and every 5 minutes, compare it with your infrastructure and correct 
 | Free | Deployed | Tear it down, or leave it and let admins see the orphan, according to your policy |
 | Held | Deployed | Nothing |
 
+**If you carry out deployment requests,** the first row is different: held and not deployed means do nothing. Only a request tells you to deploy, and [the read of the open requests](#read-the-open-requests) is where you find one you missed. The other rows stay as they are, except that you leave a setup alone while you work on a request for it.
+
 Also check `pressure.reported.expires_at` and `deployments.expires_at`. If either is null or in the past, your reporting loop is not working. If you report weights, check `weights.expires_at` too, and that each setup you reported shows `source: "reported"` with `applied` equal to what you sent. Unlike the other two, an expired weights report stops no charging: prices quietly go back to the rate rules.
 
 Use `hold.id` from the state response for the release call below.
@@ -665,6 +700,325 @@ curl -sS -X POST "$HOURGLASS/api/v1/integration/holds/7/release" \
 
 You do **not** need this call for the normal release path. When a user asks to release and you tear the setup down, your next deployments report no longer lists it, and Hourglass completes the release at its next poll.
 
+## Carry out deployment requests
+
+Without this job, your service decides when to deploy: a user acquires a setup and you deploy it. With it, a developer who holds a setup asks, from the Setups page, for it to be deployed or undeployed, now or at a set time. For a deploy they fill in a form that an admin wrote. Hourglass checks the answers against the form, passes the request to your service, keeps the schedule, and shows the developer what you report. Your service accepts or refuses, does the work, and says how it went. The web pages call your service "automation". This job is optional.
+
+If an AI coding agent will do this job in your service's repository, give it [Connect your deploy and undeploy logic to Hourglass](integrating-with-an-ai-agent.md): it holds everything this job needs, in one file.
+
+In short, for each request:
+
+1. Hourglass asks you to accept it. You answer within 30 seconds, and do nothing else yet.
+2. When it is due, you report it `in_progress`. If that report is accepted, you start.
+3. When the work has ended, you report it `succeeded` or `failed`, and your next deployments report says what is deployed.
+
+### What changes in your service
+
+A service that carries out requests deploys **only** what a request asks for. From the moment your webhook is marked as the receiver, replace two rules of this guide:
+
+| Rule | Replace it with |
+| --- | --- |
+| On `hold.acquired`, deploy the setup ([React to events](#react-to-events)) | Do nothing. The developer has not filled in the form yet, and may never ask |
+| Held and not deployed: deploy it ([Reconcile](#reconcile)) | Do nothing. The developer may have cancelled, or asked for an undeploy and kept the hold |
+
+Otherwise you deploy before the form is filled in, again after a cancel, and again after an undeploy. This holds also while the feature is off, or on for a few testers only: everyone else deploys by hand, and Hourglass does not tell you who is a tester. So have the webhook marked when testing is about to start, not long before.
+
+The rest stays: report deployments and pressure, tear down on `hold.releasing`, and make sure a setup is gone on `hold.released`. A user can still release a deployed setup without asking for an undeploy first.
+
+### What an admin sets up
+
+Ask for these. The first is in the config file and needs a restart; the others are on Admin, Service accounts and Admin, Automation.
+
+1. **The receiver.** Your webhook from [step 3](#step-3-write-the-config) gets one more key:
+
+   ```yaml
+   hooks:
+     - type: webhook
+       config:
+         url: https://lab-automation.example.com/hourglass
+         secret: PASTE-THE-CONTENTS-OF-webhook.secret
+         deployment_requests: true
+         types: [hold.acquired, hold.releasing, hold.released, poll.failed]
+   ```
+
+   Only one hook may have it; two stop the start. Requests and the two events below then reach your URL whatever `types` says. Requests carry passwords, so use an `https` URL.
+2. **Two scopes** on your service account. No other scope allows these routes, and no existing account has them. Your token stays the same.
+
+   | Scope | Needed for |
+   | --- | --- |
+   | `deployment_requests:read` | [Reading the open requests](#read-the-open-requests) |
+   | `deployment_requests:write` | [Reporting how a request goes](#report-how-it-goes) |
+
+   To add them without the UI, send all three fields and the full list of scopes, signed in as in [step 6](#step-6-set-the-admin-password):
+
+   ```sh
+   BODY='{"description":"","enabled":true,"scopes":["deployments:write","pressure:write","weights:write","state:read","holds:release","deployment_requests:read","deployment_requests:write"]}'
+   curl -sS -b cookies.txt -H "X-CSRF-Token: $CSRF" -H "Content-Type: application/json" -X PUT -d "$BODY" \
+     $HOURGLASS/api/v1/admin/service-accounts/$ACCOUNT | jq -c .scopes
+   ```
+
+   ```json
+   ["state:read","pressure:write","deployments:write","holds:release","weights:write","deployment_requests:read","deployment_requests:write"]
+   ```
+3. **The form.** The admin chooses the fields; agree with them on each field's key and values, because your service receives those. An undeploy has no form.
+4. **A test request**, from the same page: the admin fills in the form and sees your answer. It works while the feature is off. Your service must validate it like any other and then forget it.
+5. **The setting**: off, testing (only the people the admin names) or on for everyone. It cannot leave off without a receiver and a saved form. Do not turn it on without being asked.
+
+The examples below use this form. The names and values are invented; yours will differ.
+
+| Field | Key | Type |
+| --- | --- | --- |
+| Release | `release` | Choice: `5.0.4`, `5.1.0`, `5.1.1` |
+| Installer build | `installer_build` | Text, or the preset `latest_passed` ("Latest that has passed smoke tests") |
+| Product build | `product_build` | The same |
+| Form factor | `form_factor` | Choice: `small`, `medium`, `large`, `xlarge` |
+| Installer password | `installer_password` | Secret |
+| Product password | `product_password` | Secret |
+| Node count, Storage profile | `node_count`, `storage_profile` | Text, shown only when Release is `5.1.1` |
+
+### The request you are asked to accept
+
+Hourglass sends an HTTP `POST` to your webhook's URL while the developer waits. It is signed like every webhook, so [verify the signature](#react-to-events) before you read it. The `X-Hourglass-Event` header, and `type` in the body, are `deployment_request.submit`:
+
+```
+Content-Type: application/json
+X-Hourglass-Event: deployment_request.submit
+X-Hourglass-Signature: sha256=07bc31048ceb32f05236570787eadcdcd4c9345948c1b243ea05db4161648faf
+```
+
+```json
+{
+  "type": "deployment_request.submit",
+  "time": "2026-12-31T08:46:28.254Z",
+  "test": false,
+  "request": {
+    "id": 1, "replaces": null, "action": "deploy", "run_at": "2026-12-31T10:46:28.000Z", "release_when_deleted": false,
+    "answers": {"form_factor": {"choice": "medium"}, "installer_build": {"preset": "latest_passed"},
+                "installer_password": {"secret": "example-not-a-password"}, "node_count": {"text": "3"},
+                "product_build": {"text": "5.1.1-20"}, "release": {"choice": "5.1.1"},
+                "storage_profile": {"text": "standard"}}
+  },
+  "user": {"id": 2, "username": "", "email": "alice@example.com", "name": "Alice Example", "roles": ["developer"]},
+  "setup": {"name": "lab-03", "labels": {"size": "large"}, "details": {"note": "sample setup"}},
+  "hold": {"id": 1, "setup": "lab-03", "user_id": 2, "acquired_at": "2026-12-31T08:46:28.131Z",
+           "metering_started_at": null, "deployed_at": null, "release_requested_at": null, "released_at": null}
+}
+```
+
+- `request.id` names the request in everything that follows. Key your work on it. An id is never used twice.
+- `request.action` is `deploy` or `undeploy`. An undeploy has `{}` as its `answers`, and `release_when_deleted` says whether the developer wants the hold released once the setup is gone ([below](#undeploy-and-release)).
+- `request.run_at` is when to start, in UTC, or `null` for now. There is no limit on how far ahead it can be.
+- `request.replaces` is the id of the scheduled request that this one would replace, or `null` ([a change](#changes-cancels-and-the-two-events)).
+- `user`, `setup` and `hold` are as in every event. `username` is empty for people who sign in through OIDC: use `id` or `email`.
+- `test` is `true` for a test request. It has `request.id` 0, `setup` and `hold` are `null`, and `user` is the admin who sent it. **Answer it as you would a real one, and otherwise ignore it**: store nothing and schedule nothing.
+
+Each answer has exactly one member, which says what kind of answer it is:
+
+| Answer | Meaning |
+| --- | --- |
+| `{"choice": "5.1.1"}` | One of the field's fixed values |
+| `{"text": "5.1.1-20"}` | Typed text, up to 500 characters, without spaces around it |
+| `{"preset": "latest_passed"}` | The key of a preset. What it stands for is yours to work out. `{"text": "latest_passed"}` is not a preset: the developer typed those words |
+| `{"secret": "example-not-a-password"}` | A secret, up to 500 characters, exactly as typed |
+| `{"checked": true}` | A checkbox, `true` or `false` |
+
+A key that is missing was not answered. Hourglass leaves out a field that the form did not show, an optional field left blank, and a blank secret. **A missing secret means "use the service's default"**: above, `product_password` was left blank.
+
+### Accept or refuse
+
+Decide from what you can check at once: the values, the build, whether you can handle the setup. Do nothing slow. Save the request, its secrets included, before you accept it. Then answer with any status from 200 to 299 and a JSON body:
+
+```json
+{"accepted": true}
+```
+
+```json
+{"accepted": false, "message": "Check the builds.", "fields": {"product_build": "Build 5.1.1-12 has not passed smoke tests."}}
+```
+
+`message` is for the developer, and `fields` puts a message at each field, by its key. Both are optional; each text is cut at 500 characters, and a key that the form does not have is ignored. The developer keeps their answers, corrects them and submits again, which is a new request with a new id. Hourglass stores nothing of a refused request. This is the developer's own response to the refusal above:
+
+```json
+{"error": {"code": "deployment_refused", "message": "Check the builds.", "details": {"fields": {"product_build": "Build 5.1.1-12 has not passed smoke tests."}}}}
+```
+
+**The decision is in the body, not in the status. A plain 200 is not an acceptance.** Every other answer counts as not delivered: the developer reads "Automation is unavailable", nothing is stored, and Hourglass does not try again. An admin who sends a test request sees the reason:
+
+| Reason | What happened |
+| --- | --- |
+| `invalid_reply` | A 2xx whose body is not JSON, has no `accepted`, or is over 64 KiB |
+| `status` | A status that is not 2xx, redirects included. `http_status` holds it. Your body is not read |
+| `timeout` | No complete answer in 30 seconds, or Hourglass was shut down during the call |
+| `unreachable` | No connection |
+| `certificate` | Hourglass does not trust your certificate ([step 4](#step-4-start-it)) |
+
+The result of a real test request that was answered with status 200 and the body `ok`:
+
+```json
+{"outcome": "not_delivered", "message": null, "fields": {}, "reason": "invalid_reply", "duration_ms": 2}
+```
+
+**You can accept a request that Hourglass does not have**, for example when your answer arrives after the 30 seconds or the hold ended meanwhile. In the first case no event tells you. So accepting is not yet a reason to work. [Rules for doing the work](#rules-for-doing-the-work) says when it is.
+
+### Read the open requests
+
+```sh
+curl -sS "$HOURGLASS/api/v1/integration/deployment-requests" -H "Authorization: Bearer $HOURGLASS_TOKEN" | jq .
+```
+
+```json
+{
+  "server_time": "2026-12-31T08:46:28.356Z",
+  "mode": "on",
+  "overdue_after_seconds": 600,
+  "requests": [
+    {
+      "id": 1, "replaces": null, "action": "deploy", "phase": "scheduled", "overdue": false,
+      "run_at": "2026-12-31T10:46:28.000Z", "due_at": null,
+      "created_at": "2026-12-31T08:46:28.258Z", "release_when_deleted": false,
+      "answers": {"form_factor": {"choice": "medium"}, "installer_build": {"preset": "latest_passed"},
+                  "installer_password": {"secret_given": true}, "node_count": {"text": "3"},
+                  "product_build": {"text": "5.1.1-20"}, "product_password": {"secret_given": false},
+                  "release": {"choice": "5.1.1"}, "storage_profile": {"text": "standard"}},
+      "status": null,
+      "user": {"id": 2, "username": "", "email": "alice@example.com", "name": "Alice Example"},
+      "setup": {"name": "lab-03", "labels": {"size": "large"}, "details": {"note": "sample setup"}},
+      "hold": {"id": 1, "acquired_at": "2026-12-31T08:46:28.131Z"}
+    }
+  ]
+}
+```
+
+- **This list is the authority.** It holds every open request, and nothing else. Read it at startup and every 10 to 60 seconds. A service that gets no event at all can do its whole job from it.
+- `phase` is `scheduled` (waiting for `run_at`), `due` (start it now) or `in_progress` (you reported so). A request for now is `due` at once. `due_at` is `null` while it is scheduled.
+- Answers are as you received them, except secrets: `{"secret_given": true}` when the developer typed one and `false` when they left it blank. **Hourglass does not keep the value and cannot give it to you again.**
+- `overdue` is `true` when a request has been due for `overdue_after_seconds` without a report from you. The developer sees that nothing happened and can cancel it.
+- `status` is your latest report, or `null`: `{"message": ..., "observed_at": ..., "received_at": ..., "resolved": {...}}`.
+- `mode` is `testing` or `on`. While the feature is off the route answers `409 not_configured`: there is nothing to do, so go on polling. If an admin turns it off while requests are open, the route goes on answering, with `"mode": "off"`, until the last one has ended. Finish them.
+
+### Report how it goes
+
+```sh
+curl -sS -X POST "$HOURGLASS/api/v1/integration/deployment-requests/2/status" \
+  -H "Authorization: Bearer $HOURGLASS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"phase": "in_progress", "message": "Installing, step 3 of 5."}'
+```
+
+```json
+{"id": 2, "phase": "in_progress", "observed_at": "2026-12-31T09:46:35.820Z", "received_at": "2026-12-31T09:46:35.820Z"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `phase` | Required. `in_progress`, `succeeded` or `failed`. The last two end the request |
+| `message` | Optional, up to 500 characters of plain text for the developer: progress, or why it failed. A report without one clears the message before it |
+| `resolved` | Optional. An object with the value you used for a field, by its key, up to 500 characters each: `{"installer_build": "5.1.1-19"}`. The developer sees it beside their answer. Use it for presets. It replaces the values you reported before; without it they stay. Not for a secret field |
+| `observed_at` | Optional, as in the other reports: when you observed this, at most 2 minutes ahead of Hourglass's clock and not older than your last report. Without it, the time of receipt |
+
+Report `in_progress` as often as you have something new to say. The final report of the request above:
+
+```sh
+curl -sS -X POST "$HOURGLASS/api/v1/integration/deployment-requests/2/status" \
+  -H "Authorization: Bearer $HOURGLASS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"phase": "succeeded", "message": "Deployed.", "resolved": {"installer_build": "5.1.1-19"}}'
+```
+
+**A status changes only the request.** `succeeded` does not mark the setup deployed, and does not start, stop or change charging. Your deployments report does that, so send it as soon as the work is done. After a success, nobody can ask for a deploy or undeploy of that setup until the next poll has succeeded. The same holds for every setup after Hourglass starts, until its first successful poll: the Setups page offers neither action, and the API answers 409 `It is not known yet whether lab-03 is deployed. Try again in a few minutes.` That needs current deployments and pressure reports from you, so on a new or restarted stack send them, and wait for a poll, before you try a request.
+
+What can be refused, in the order it is checked (`resolved` comes last):
+
+| Status | Code | Message | What to do |
+| --- | --- | --- | --- |
+| 403 | `forbidden` | `not allowed` | Ask the admin for the scope |
+| 409 | `not_configured` | `Automated deployment is not turned on.` | The feature is off and no request is open. After a final report that you retried, it means the same as `request_ended` |
+| 400 | `validation` | Names the problem, for example `phase must be in_progress, succeeded or failed`, `message must be at most 500 characters`, `resolved names a field this request does not have` or `unknown field "note"` | Fix your service |
+| 404 | `not_found` | `Request not found.` | Within 2 minutes of accepting: not stored yet, try again. Later: Hourglass does not have it (an ended request is forgotten after 90 days), drop it |
+| 409 | `request_ended` | `This request has already ended.` | It was cancelled, or your final report had arrived. Stop, and drop it |
+| 409 | `conflict` | `This request is not due yet.` | Wait for `due` |
+| 409 | `stale_report` | `observed_at ... is older than the last report's ...` | Send a fresh report |
+
+### Changes, cancels and the two events
+
+A developer can change or cancel a request until it is due. After that they can cancel it only while it is overdue. An admin can end any open request.
+
+**A change is a new request.** You get a new `deployment_request.submit` with a new `id`, the complete answers, and `replaces` set to the old id. The secrets are typed again; one that is now missing means your default, also when the old request had one. Keep both requests until the read shows which one is open: if you refuse the new one, or it does not reach Hourglass in time, the old one stands.
+
+Two events reach your webhook. Like every event, each is sent at most once and never retried, so use them to act sooner and rely on the read:
+
+| Event | When | `data` | What to do |
+| --- | --- | --- | --- |
+| `deployment_request.due` | A scheduled request has reached its time (within 10 seconds). Not sent for a request made for now: start that one after you accept it | `{"request": {...}}` | Start it. You may ignore this event and read what is `due` instead |
+| `deployment_request.cancelled` | An open request ended without a result from you | `{"request": {...}, "reason": "..."}` | Drop it. If you had started, stop if you can |
+
+`data.request` has the fields of the read, without any secret; `user`, `setup` and `hold` are also at the top level, as in every event. An example, shortened, from the change of request 1 into request 2:
+
+```json
+{"type": "deployment_request.cancelled", "time": "2026-12-31T08:46:28.52923442Z", "user": {...}, "setup": {...}, "hold": {...},
+ "data": {"reason": "replaced",
+          "request": {"id": 1, "replaces": null, "action": "deploy", "phase": "cancelled", "run_at": "2026-12-31T10:46:28.000Z", "due_at": null, "answers": {...}, ...}}}
+```
+
+| `reason` | What happened |
+| --- | --- |
+| `holder` | The developer cancelled it |
+| `admin` | An admin cancelled or closed it |
+| `replaced` | The developer changed it. The new request names this one in `replaces` |
+| `hold_released` | The hold has ended. `hold.released` follows: make sure the setup is torn down |
+| `hold_releasing` | The user asked to release a setup that is still deployed. `hold.releasing` came before: tear the setup down. Only a request that has not started ends this way; one in progress runs on |
+| `hold_transferred` | Another user took the setup over. The setup stays as it is, under a new hold id |
+| `not_stored` | You accepted it, but Hourglass could not keep it. It was never open |
+
+If a request that you had started is closed and you cannot stop, finish, and let your deployments report say what is there. Do not report a status for it any more: the answer is `request_ended`.
+
+### Rules for doing the work
+
+1. **Start a request only after Hourglass has answered `200` to its `in_progress` report.** You do not have to read the list first. Before you start, report `in_progress`, and start only if the answer is `200`. On `404` within 2 minutes of accepting, wait a few seconds and try again: Hourglass may still be storing it. On any other refusal, do not start. On a network error or a 5xx, try again.
+2. **`in_progress` is not a lock.** It is accepted again for a request that is already in progress. After a restart, look at your own records and the infrastructure before you go on with a request the read shows as `in_progress`; do not start it from the beginning. Run one worker, or lock on the id yourself.
+3. **Drop a request that the read does not list, but not in the first 2 minutes after you accepted it.** A request missing after that has ended, or was never stored.
+4. **Keep the secrets of a request until it has ended**, by rule 3 or by your own final report, and then delete them. If you lose them before that, report `failed` once the request is due and ask the developer to submit again; do not go on with your default.
+5. **Check again when it is due.** The setup can have been deployed or changed by hand since the request was made, and a preset can now mean another build. If you cannot carry it out, report `failed` with the reason. The developer keeps the hold and can ask again.
+6. **Always report an end.** An `in_progress` request has no time limit. Until you report `succeeded` or `failed`, the developer can neither cancel it nor ask for anything else.
+7. **Retry a final report** until you get `200`, `request_ended` or, with the feature turned off, `not_configured`. All three mean that Hourglass has nothing more to hear.
+
+**Secrets.** Never put a secret in a `message`, a field message or a `resolved` value, whole or in part, and never log the body of a submit. In your answer to a submit, Hourglass replaces a secret by `[redacted]` where it finds it as given or in its JSON-, HTML- or URL-escaped form. It cannot find one that you shortened, split or encoded in another way, and it cannot check a later status message at all, because it no longer has the value. Do not write refusals from fixed sentences that a short secret could be part of: when the password was `build`, the refusal "This build has not passed." came out as "This [redacted] has not passed.", and whoever knows your sentence knows the password.
+
+### Undeploy and release
+
+An undeploy is accepted, started and reported like a deploy. When the setup is gone, send a deployments report without it and report `succeeded`, in either order. What happens to the hold depends on `release_when_deleted`, and you do nothing for it either way:
+
+- **`true`:** the first poll that finds both your `succeeded` and the setup missing from your deployments report releases the hold, and you get `hold.released`. If the undeploy failed, or the setup is still reported, the hold stays. Do not call the release route.
+- **`false`:** the developer keeps the hold and can ask for a deploy again. Do not deploy it by yourself.
+
+**Report a weight only while a setup is deployed**, if you [report weights](#report-weights). A reported weight applies whether or not the setup is deployed, and a developer who holds a setup that is not deployed should pay the rate-rule price. So for this service, add the setup to the weights report together with the deployments report that first lists it. After an undeploy, keep the weight until the hold is `null` or, when the developer keeps the hold, until `poll.last_ok_at` in the state is later than the `received_at` of your first deployments report without the setup. The last deployed interval is then still charged at the reported weight.
+
+### One request from start to end
+
+The calls above are from one real run with the form above. Times are UTC. In order:
+
+1. Alice Example holds `lab-03` and asks at 08:46 for a deploy at 10:46. The service gets request 1 and accepts it. The read shows it `scheduled`.
+2. She changes it to 09:46 and another form factor. The service gets request 2 with `"replaces": 1` and accepts it. `deployment_request.cancelled` arrives for request 1 with the reason `replaced`, and the read lists only request 2.
+3. At 09:46 `deployment_request.due` arrives and the read shows request 2 as `due`. The service reports `in_progress`, gets `200`, and starts.
+4. The work is done. The service reports `succeeded`, and `lab-03` in its deployments report. Before the next poll the state shows `"deployed_at": null` for the hold; after it, `"deployed_at": "2026-12-31T09:46:55.552Z"`, and charging has started.
+5. She asks for an undeploy now, with the release option. The service gets request 3:
+
+   ```json
+   {
+     "type": "deployment_request.submit",
+     "time": "2026-12-31T09:46:56.543Z",
+     "test": false,
+     "request": {
+       "id": 3, "replaces": null, "action": "undeploy", "run_at": null, "release_when_deleted": true,
+       "answers": {}
+     },
+     "user": {"id": 2, "username": "", "email": "alice@example.com", "name": "Alice Example", "roles": ["developer"]},
+     "setup": {"name": "lab-03", "labels": {"size": "large"}, "details": {"note": "sample setup"}},
+     "hold": {"id": 1, "setup": "lab-03", "user_id": 2, "acquired_at": "2026-12-31T08:46:28.131Z",
+              "metering_started_at": "2026-12-31T09:46:55.552Z", "deployed_at": "2026-12-31T09:46:55.552Z", "release_requested_at": null, "released_at": null}
+   }
+   ```
+
+6. The service accepts it, reports `in_progress`, deletes the setup, reports `succeeded`, and sends a deployments report without `lab-03`. The next poll releases the hold, and `hold.released` arrives with `"data": {"forced": false, "reason": ""}`.
+
 ## The full lifecycle
 
 1. A user clicks Acquire. Hourglass sends `hold.acquired`.
@@ -676,6 +1030,8 @@ You do **not** need this call for the normal release path. When a user asks to r
 
 Charging starts and stops on poll boundaries, so allow up to one poll interval between your report and its effect. A user's second click on Release changes nothing, and a pending release cannot be cancelled.
 
+**If you carry out deployment requests,** steps 1 and 2 are different. Nothing happens on `hold.acquired`. The developer asks for a deploy, you accept it, and you start when it is due. An undeploy can take the place of steps 4 and 5, and then the hold ends only if the developer asked for that. See [One request from start to end](#one-request-from-start-to-end).
+
 ## Errors
 
 Every error has the shape `{"error": {"code": "...", "message": "..."}}`.
@@ -683,12 +1039,13 @@ Every error has the shape `{"error": {"code": "...", "message": "..."}}`.
 | Status | Code | Meaning | What to do |
 | --- | --- | --- | --- |
 | 401 | `unauthenticated` | Missing, wrong, expired or revoked token, a disabled or deleted account, or a user's cookie instead of a token | Stop and alert. Do not retry in a loop |
-| 403 | `forbidden` | The token lacks the scope for this route (`weights:write` for the weights route) | Ask the admin to add the scope |
-| 404 | `not_found` | No such hold | Re-read the state |
+| 403 | `forbidden` | The token lacks the scope for this route (`weights:write` for the weights route, `deployment_requests:read` and `deployment_requests:write` for the two deployment request routes) | Ask the admin to add the scope |
+| 404 | `not_found` | On the release route: no such hold | Re-read the state |
 | 409 | `stale_report` | Hourglass already holds a report with a later `observed_at` (an equal one is accepted) | Drop this report; send a fresh one on the next cycle |
 | 409 | `not_configured` | The config does not select the `reported` provider or pressure source | Fix the Hourglass config; the message names the key |
 | 409 | `not_configured` | On the weights route: reported weights are off. The message names the `reported_weights` setting | Ask an admin to turn it on (Admin, Settings). It is not a config file change |
-| 409 | `conflict` | The hold is already released | Treat as success |
+| 409 | `conflict` | On the release route: the hold is already released | Treat as success |
+| 404, 409 | `not_found`, `not_configured`, `request_ended`, `conflict` | On the deployment request routes | [Report how it goes](#report-how-it-goes) says what each means there |
 | 400 | `validation` | Bad body: not valid JSON, over 1 MB; `value` missing, not a number or outside 0 to 1; `deployments` missing or `null` (an empty list is fine); an empty or repeated setup name; more than 10,000 deployments or 32 labels in one; `observed_at` more than 2 minutes ahead; `reason` missing or over 500 characters. On the weights route: `weights` missing or `null`; an entry whose `weight` is missing, not a JSON number, below the admin's minimum or above the maximum, whose `setup` is empty, missing or repeated, whose `attributes` break their limits, or that holds a field other than `setup`, `weight` and `attributes`; more than 10,000 entries. For an entry, `field` is `weights` and `message` gives its position (from 0) and its setup name. `message` says which, and `field` names it for most | Fix the request. Do not retry unchanged |
 | 429 | `rate_limited` | Too many failed authentication attempts from your address (5 in 15 minutes). The `Retry-After` header says how many seconds to wait. A request with a valid token is never refused for this | Back off, then check the token |
 | 5xx | | Hourglass is unhealthy or restarting | Retry on the next cycle |
@@ -709,11 +1066,12 @@ Do this with a real person's account that has the `developer` role. The local ad
    ```
 
 2. Wait for one poll (5 minutes by default). `last_ok` is no longer `null`, and `curl -sS $HOURGLASS/healthz` shows a number for `last_poll_age_seconds`.
-3. Have the person acquire a setup. Your receiver gets `hold.acquired` with a valid signature, and your service deploys the setup.
+3. Have the person acquire a setup. Your receiver gets `hold.acquired` with a valid signature, and your service deploys the setup. (If it carries out deployment requests, it does nothing yet: the person asks for a deploy, as in step 8.)
 4. After your next report and one poll, the hold in the state response has `deployed_at` and `metering_started_at` set.
 5. Have the person release it. Your receiver gets `hold.releasing`; your service tears the setup down and reports without it. After one poll the hold is gone from the state response and you receive `hold.released`.
 6. Stop your service for longer than `max_age`. Polls fail, `poll.failed` arrives, and your alert fires. Start it again and polls recover.
 7. If you report weights: ask the admin to turn reported weights on with a maximum. Send a report and read the state back: each reported setup shows `source: "reported"` and `applied` equal to what you sent. Send a weight above the maximum and see the `400` with the setup's name (your alert fires and the previous weights stay in force). Stop only the weights report for longer than `max_age`: the state shows `not_applied: "expired"` and the rate-rule price, and polls keep succeeding.
+8. If you carry out deployment requests: ask the admin to mark your webhook as the receiver, save the form and send a test request. It shows as accepted, and your service has started nothing. A test request with a value you refuse shows your message at its field. Then have the admin name the person as a tester and turn testing on. The person acquires a setup and nothing is deployed. They ask for a deploy a few minutes ahead: the read shows it `scheduled`, then `due`; your service reports `in_progress`, deploys and reports `succeeded`, and after your next report and one poll the setup is deployed. Have them change a scheduled request and cancel one: neither runs. Last, an undeploy with the release option: after `succeeded`, a report without the setup and one poll, the hold is gone. Repeat a scheduled deploy with your service ignoring `deployment_request.due`: it still finds the request and runs it.
 
 ### Go live
 
@@ -733,12 +1091,15 @@ Do this with a real person's account that has the `developer` role. The local ad
 - [ ] Both reports are sent every 60 seconds from a loop that survives a single failure.
 - [ ] A failed infrastructure query skips the report; it never sends an empty list or a zero.
 - [ ] The deployments report always contains the full set.
-- [ ] If you report weights: the weights report always contains the complete set from one service, is sent before the deployments report, and keeps a setup in it until its `hold` is `null` in the state.
+- [ ] If you report weights: the weights report always contains the complete set from one service, is sent before the deployments report, and keeps a setup in it until its `hold` is `null` in the state (or, after an undeploy that keeps the hold, until a poll has seen it gone).
 - [ ] Weights are JSON numbers that describe what a setup reserves, not live utilisation. A setup you cannot size is left out, never sent as 0.
 - [ ] An admin turned reported weights on with a minimum and a maximum. The service reads back `weights.expires_at` and each setup's `source` and `applied`, and alerts on a `400` from the weights route: an expired weights report stops no charging, it only puts prices back on the rate rules.
 - [ ] Clocks are synchronised (NTP). `observed_at` more than 2 minutes ahead of Hourglass is rejected.
 - [ ] The webhook receiver verifies the signature, replies within 30 seconds, and is idempotent per hold id.
 - [ ] Reconciliation runs at startup and every 5 minutes.
 - [ ] There is an alert on a failed report, on a 401, and on `poll.failed`.
+- [ ] If you carry out deployment requests: nothing is deployed on `hold.acquired` or because a setup is held and not deployed. A submit is answered within 30 seconds with `accepted` in the body. A test request is validated and otherwise ignored.
+- [ ] A request is started only after its `in_progress` report was accepted, and only once. The open requests are read regularly, a request the read does not list 2 minutes after you accepted it is dropped, and every request you start gets a `succeeded` or `failed`.
+- [ ] The secrets of a request are stored safely until it has ended and then deleted. They are in no log and in no message.
 - [ ] `enforcement` is still off unless the customer asked for it.
-- [ ] The service account has only the scopes the service uses (`weights:write` only if it reports weights).
+- [ ] The service account has only the scopes the service uses (`weights:write` only if it reports weights, the two `deployment_requests` scopes only if it carries out requests).

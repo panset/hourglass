@@ -8,6 +8,7 @@ import { formatMultiplier, formatPercent, tokensText } from "../lib/format";
 import { sessionIsManager } from "../lib/team";
 import { pageRoutes } from "../routes";
 import { useBrand } from "./brand";
+import { askBeforeLeaving } from "./leaveGuard";
 import { useOnMeChanged } from "./meRefresh";
 import { isAdmin, useSession, useSessionState } from "./session";
 import styles from "./TopBar.module.css";
@@ -36,13 +37,13 @@ export function TopBar() {
   const link = (path: string, title: string) => {
     const label = path === "/admin/users" && pendingCount > 0 ? `${title} · ${pendingCount} pending` : title;
     return (
-      <NavLink key={path} to={path} className={styles.link}>
+      <NavLink key={path} to={path} className={styles.link} onClick={(e) => askBeforeLeaving(e, path)}>
         {label}
       </NavLink>
     );
   };
   const general = pageRoutes.filter((r) => !r.admin && (r.nav?.(session) ?? true));
-  const adminRoutes = pageRoutes.filter((r) => r.admin && (r.path !== "/admin/teams" || teamsKnown));
+  const adminRoutes = pageRoutes.filter((r) => r.admin && (r.nav?.(session) ?? true) && (r.path !== "/admin/teams" || teamsKnown));
   const ownText = !session.is_local_admin && typeof balance === "number" ? tokensText(balance) : undefined;
   const teamText = typeof teamLeft === "number" ? tokensText(teamLeft, { team: true }) : undefined;
 

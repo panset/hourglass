@@ -1,0 +1,16 @@
+{
+  "format_version": 1,
+  "definition_json": {
+    "fields": [
+      {"key": "channel", "label": "Channel", "type": "choice", "required": true,
+       "choices": ["stable", "next"], "default": "stable", "help": "Which line to install."},
+      {"key": "replicas", "label": "Replicas", "type": "choice", "required": true, "choices": ["1", "3"],
+       "show_when": {"field": "channel", "any_of": ["next"]}},
+      {"key": "build", "label": "Build", "type": "text", "required": true,
+       "presets": [{"key": "latest_passed", "label": "Latest that passed checks"}],
+       "default": {"preset": "latest_passed"}},
+      {"key": "access_code", "label": "Access code", "type": "secret", "required": false},
+      {"key": "keep_logs", "label": "Keep logs", "type": "checkbox", "required": false, "default": false}
+    ]
+  }
+}

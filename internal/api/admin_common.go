@@ -31,6 +31,14 @@ const (
 	// MGR-13). The ledger service writes team.assignment, team.takeback and
 	// team.monthly_tokens itself.
 	auditUserManager = "user.manager"
+	// auditAutomationFormReplace is the deployment form saved (DEP-2).
+	auditAutomationFormReplace = "automation.form_replace"
+	// The mode of automated deployment (DEP-1) and its testers (DEP-27).
+	auditAutomationMode         = "automation.mode"
+	auditAutomationTesterAdd    = "automation.tester_add"
+	auditAutomationTesterRemove = "automation.tester_remove"
+	// auditAutomationTestRequest is a test request sent (DEP-28, D148).
+	auditAutomationTestRequest = "automation.test_request"
 )
 
 // adminErr is a refusal raised inside an admin transaction: it carries the

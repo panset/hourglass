@@ -25,6 +25,9 @@ export const pageRoutes: PageRoute[] = [
   { path: "/admin/teams", title: "Teams", admin: true, Component: lazy(() => import("./pages/admin-teams")) },
   { path: "/admin/setups", title: "Setup inventory", admin: true, Component: lazy(() => import("./pages/admin-setups")) },
   { path: "/admin/settings", title: "Settings", admin: true, Component: lazy(() => import("./pages/admin-settings")) },
+  { path: "/admin/automation", title: "Automation", admin: true, Component: lazy(() => import("./pages/admin-automation")) },
+  // Reached from the Automation page; no entry of its own.
+  { path: "/admin/automation/form", title: "Deployment form", admin: true, nav: () => false, Component: lazy(() => import("./pages/admin-automation/editor")) },
   { path: "/admin/service-accounts", title: "Service accounts", admin: true, Component: lazy(() => import("./pages/admin-service-accounts")) },
   { path: "/admin/audit", title: "Audit log", admin: true, Component: lazy(() => import("./pages/admin-audit")) },
 ];

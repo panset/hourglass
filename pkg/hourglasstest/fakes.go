@@ -235,3 +235,73 @@ func (h *FakeHook) Handle(ctx context.Context, e hourglass.Event) error {
 	}
 	return err
 }
+
+// FakeReceiver is a FakeHook that is also a hourglass.DeploymentReceiver. It
+// records the calls it gets and accepts them until told otherwise.
+type FakeReceiver struct {
+	FakeHook
+	rmu      sync.Mutex
+	calls    []hourglass.DeploymentCall
+	script   func(context.Context, hourglass.DeploymentCall) (hourglass.DeploymentAnswer, error)
+	callGate <-chan struct{}
+}
+
+// NewFakeReceiver returns a receiver named "fake-receiver".
+func NewFakeReceiver() *FakeReceiver {
+	r := &FakeReceiver{FakeHook: FakeHook{name: "fake-receiver", errs: map[string]error{}}}
+	r.SetAnswer(hourglass.DeploymentAnswer{Accepted: true})
+	return r
+}
+
+// SetAnswer makes every later call end with answer.
+func (r *FakeReceiver) SetAnswer(answer hourglass.DeploymentAnswer) {
+	r.SetScript(func(context.Context, hourglass.DeploymentCall) (hourglass.DeploymentAnswer, error) {
+		return answer, nil
+	})
+}
+
+// SetDown makes every later call fail as if nothing listened.
+func (r *FakeReceiver) SetDown() {
+	r.SetScript(func(context.Context, hourglass.DeploymentCall) (hourglass.DeploymentAnswer, error) {
+		return hourglass.DeploymentAnswer{}, &hourglass.ReceiverError{Reason: hourglass.ReceiverUnreachable}
+	})
+}
+
+// SetScript makes fn answer every later call. It may return any error, or panic.
+func (r *FakeReceiver) SetScript(fn func(context.Context, hourglass.DeploymentCall) (hourglass.DeploymentAnswer, error)) {
+	r.rmu.Lock()
+	r.script = fn
+	r.rmu.Unlock()
+}
+
+// SetCallGate makes a call block, after it is recorded, until gate is closed
+// or sent to, or the call's context ends (then it fails with "timeout"). A nil
+// gate removes blocking.
+func (r *FakeReceiver) SetCallGate(gate <-chan struct{}) {
+	r.rmu.Lock()
+	r.callGate = gate
+	r.rmu.Unlock()
+}
+
+// Calls returns the recorded calls, oldest first, secrets included.
+func (r *FakeReceiver) Calls() []hourglass.DeploymentCall {
+	r.rmu.Lock()
+	defer r.rmu.Unlock()
+	return append([]hourglass.DeploymentCall(nil), r.calls...)
+}
+
+// ReceiveDeploymentRequest implements hourglass.DeploymentReceiver.
+func (r *FakeReceiver) ReceiveDeploymentRequest(ctx context.Context, call hourglass.DeploymentCall) (hourglass.DeploymentAnswer, error) {
+	r.rmu.Lock()
+	r.calls = append(r.calls, call)
+	gate, script := r.callGate, r.script
+	r.rmu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return hourglass.DeploymentAnswer{}, &hourglass.ReceiverError{Reason: hourglass.ReceiverTimeout}
+		}
+	}
+	return script(ctx, call)
+}

@@ -66,7 +66,7 @@ describe("navigation and landing for each role combination (UX 2.2)", () => {
     boot(adminSession, { ...meOwn, balance_tokens: 300 });
     renderAt("/");
     expect(await screen.findByText(/Lab 82%/)).toBeInTheDocument();
-    expect(links()).toEqual(["My usage", "Setups", "Users", "Teams", "Setup inventory", "Settings", "Service accounts", "Audit log"]);
+    expect(links()).toEqual(["My usage", "Setups", "Users", "Teams", "Setup inventory", "Settings", "Automation", "Service accounts", "Audit log"]);
     expect(where()).toBe("/setups");
   });
 
@@ -138,7 +138,7 @@ describe("a v1.6.1 API (U3)", () => {
     boot(sessionCara, { ...meAna, balance_tokens: 250 } as unknown as Me);
     renderAt("/");
     expect(await screen.findByText("250 tokens")).toBeInTheDocument();
-    expect(links()).toEqual(["My usage", "Setups", "Users", "Setup inventory", "Settings", "Service accounts", "Audit log"]);
+    expect(links()).toEqual(["My usage", "Setups", "Users", "Setup inventory", "Settings", "Automation", "Service accounts", "Audit log"]);
   });
 
   it("with the new fields the same admin does get Teams", async () => {

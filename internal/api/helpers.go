@@ -77,6 +77,8 @@ func writeDecodeError(w http.ResponseWriter, err error) {
 		apierr.Write(w, http.StatusBadRequest, apierr.Validation, fmt.Sprintf("request body exceeds %d bytes", MaxBodyBytes))
 	case errors.Is(err, io.EOF):
 		apierr.Write(w, http.StatusBadRequest, apierr.Validation, "request body is required")
+	case errors.As(err, &typeEr) && typeEr.Field == "": // the body itself; the type is a Go name
+		apierr.Write(w, http.StatusBadRequest, apierr.Validation, "request body must be a JSON object")
 	case errors.As(err, &typeEr):
 		apierr.WriteField(w, http.StatusBadRequest, apierr.Validation,
 			fmt.Sprintf("%s must be of type %s", typeEr.Field, typeEr.Type), typeEr.Field)
@@ -93,9 +95,16 @@ func writeDecodeError(w http.ResponseWriter, err error) {
 // pathID parses the {id} path value as a positive integer. On failure it
 // writes 400 validation (field "id") and returns false.
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
+	id, ok := parseID(r.PathValue("id"))
+	if !ok {
 		apierr.WriteField(w, http.StatusBadRequest, apierr.Validation, "id must be a positive integer", "id")
+	}
+	return id, ok
+}
+
+func parseID(s string) (int64, bool) {
+	id, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || id <= 0 {
 		return 0, false
 	}
 	return id, true
@@ -135,11 +144,16 @@ func milliFromTokens(t float64) (int64, error) {
 
 // writeError maps a service error to the API's error shape and status per
 // the OpenAPI error table; anything unrecognised is logged and answered as
-// 500 internal with a fixed message.
+// 500 internal with a fixed message. A request that failed only because its
+// client went away is no fault of the server, so it is not logged as an error.
 func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	code, msg, field, details := classify(err)
 	if code == apierr.Internal {
-		a.d.Logger.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
+			a.d.Logger.Info("client went away", "method", r.Method, "path", r.URL.Path)
+		} else {
+			a.d.Logger.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		}
 		msg = "internal error"
 	}
 	apierr.WriteDetails(w, apierr.Status(code), code, msg, field, details)

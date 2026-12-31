@@ -112,3 +112,23 @@
   .panelLabels dt { max-width: none; }
   .panelLabels dd { margin-bottom: 6px; }
 }
+
+/* ---- Automated deployment ---- */
+/* The Setup column while the wide widths apply: a long name is cut and does not widen the column (UX 2.4). */
+.nameCut { display: inline-block; max-width: 144px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+/* The lines under the badge are one button, a sign of the details as the cost is: text colour and a dotted underline on line 1. */
+.statusLines { display: block; margin-top: -1px; max-width: 200px; min-height: 24px; padding: 0; background: none; border: 0; font: inherit; font-size: var(--fs-12); text-align: left; white-space: normal; color: var(--color-text); cursor: pointer; }
+.statusLines span { display: block; }
+.statusLines .statusFirst { text-decoration: underline dotted var(--color-control-border); text-underline-offset: 3px; }
+.statusLines .statusMessage { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.statusLines .statusFailed { font-weight: 600; color: var(--color-red); }
+.statusLines .statusOverdue { font-weight: 600; color: var(--color-amber-text); }
+.statusLines:hover, .statusLines:hover .statusFirst { color: var(--color-accent); }
+.statusLines:hover .statusFirst { text-decoration-style: solid; text-decoration-color: currentColor; }
+.deployForm { display: flex; flex-direction: column; gap: var(--gap-card); }
+.deployForm .bannerLine { margin: 0; }
+.releaseOption { display: flex; gap: 8px; align-items: flex-start; min-height: 24px; font-size: var(--fs-14); overflow-wrap: anywhere; }
+.releaseOption > input { flex: none; margin: 3px 0 0; }
+.releaseNote { margin: 0; padding-left: 22px; font-size: var(--fs-13); color: var(--color-muted); }
+/* The buttons of the details, wrapped as the footer wraps its own. */
+.detailsFooter { display: flex; flex-wrap: wrap; gap: var(--gap-control); }

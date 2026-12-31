@@ -4,6 +4,7 @@ package tools
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -64,5 +65,44 @@ func TestCMP2_CIRunsEveryRequiredStep(t *testing.T) {
 		if !found {
 			t.Errorf("ci.sh has no step for the %s (expected a line starting %q)", s.name, s.prefix)
 		}
+	}
+}
+
+// TestCoreGenericRule5RefusesTheSampleForm runs the genericity check on a
+// small tree: a core file that carries a field of the owner's sample
+// deployment form fails it, as a key, a label or a Go name; the same text
+// outside core, and the neutral keys inside it, pass.
+func TestCoreGenericRule5RefusesTheSampleForm(t *testing.T) {
+	script, err := os.ReadFile(findUp(t, "tools/check_core_generic.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(path, text string) (string, error) {
+		t.Helper()
+		root := t.TempDir()
+		for p, b := range map[string][]byte{"tools/check_core_generic.sh": script, path: []byte(text + "\n")} {
+			if err := os.MkdirAll(filepath.Join(root, filepath.Dir(p)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, p), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, err := exec.Command("bash", filepath.Join(root, "tools/check_core_generic.sh")).CombinedOutput()
+		return string(out), err
+	}
+	for _, name := range []string{"installer_build", "product_build", "form_factor", "installer_password",
+		"product_password", "node_count", "storage_profile", "Installer build", "NodeCount"} {
+		for _, dir := range []string{"internal/x", "pkg/hourglass", "pkg/hourglasstest"} {
+			if out, err := run(dir+"/form.json", name); err == nil || !strings.Contains(out, dir+"/form.json:1: rule5: "+name) {
+				t.Errorf("%q in %s: %v, %s", name, dir, err, out)
+			}
+		}
+		if out, err := run("e2e/form.json", name); err != nil {
+			t.Errorf("%q outside core: %v, %s", name, err, out)
+		}
+	}
+	if out, err := run("internal/x/form.json", "channel build replicas access_code keep_logs"); err != nil {
+		t.Errorf("the neutral keys: %v, %s", err, out)
 	}
 }

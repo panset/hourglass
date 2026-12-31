@@ -70,7 +70,7 @@ describe("SVC-6 create, edit, delete", () => {
     render(<Page />);
     await userEvent.click(await screen.findByRole("button", { name: "Create service account" }));
     const dialog = screen.getByRole("dialog", { name: "Create service account" });
-    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(5); // UI-14: weights:write is the fifth scope (design D3)
+    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(7); // UI-14: weights:write is the fifth scope (design D3); DEP-23: two more
     await userEvent.type(within(dialog).getByLabelText("Name"), "new-svc");
     await userEvent.type(within(dialog).getByLabelText("Description"), "for tests");
     await userEvent.click(within(dialog).getByRole("checkbox", { name: /holds:release/ }));
@@ -263,11 +263,32 @@ describe("UI-14 the weights:write scope", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Create service account" }));
     const dialog = screen.getByRole("dialog", { name: "Create service account" });
     const boxes = within(dialog).getAllByRole("checkbox");
-    expect(boxes).toHaveLength(5);
+    expect(boxes).toHaveLength(7);
     await userEvent.type(within(dialog).getByLabelText("Name"), "w-svc");
     await userEvent.click(within(dialog).getByRole("checkbox", { name: /weights:write/ }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Create account" }));
     await screen.findByText("Created w-svc.");
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ name: "w-svc", description: "", scopes: ["weights:write"] });
+  });
+});
+
+describe("DEP-23 the scopes for deployment requests", () => {
+  it("DEP-23 the scope list offers both with their hints and sends them", async () => {
+    const { calls } = mockApi(
+      routes({ "POST /api/v1/admin/service-accounts": () => json({ ...idle, id: 3, name: "d-svc", enabled: true }, 201) }),
+    );
+    render(<Page />);
+    await userEvent.click(await screen.findByRole("button", { name: "Create service account" }));
+    const dialog = screen.getByRole("dialog", { name: "Create service account" });
+    await userEvent.type(within(dialog).getByLabelText("Name"), "d-svc");
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "deployment_requests:read read the open deployment requests" }));
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "deployment_requests:write report how a deployment request is going" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create account" }));
+    await screen.findByText("Created d-svc.");
+    expect(calls.find((c) => c.method === "POST")!.body).toEqual({
+      name: "d-svc",
+      description: "",
+      scopes: ["deployment_requests:read", "deployment_requests:write"],
+    });
   });
 });

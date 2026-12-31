@@ -198,6 +198,8 @@ An admin edits these in the UI (Admin, Settings), or with `GET` and `PUT /api/v1
 
 Rate rules (an ordered list of selector and weight) and the setups themselves are also stored in the database. `PUT /api/v1/admin/settings` takes the whole object: fetch it with `GET`, change a key, and send it back. The one exception is `reported_weights`: a `PUT` that does not carry it leaves the stored value unchanged, so a script written for an earlier release cannot switch the feature off by accident.
 
+One more setting, `automated_deployment` (`off`, `testing` or `on`; `off` by default), is stored here too but is not part of this object. An admin changes it on the Automation page, see [Automated deployment requests](#automated-deployment-requests).
+
 ### Reported weights
 
 By default a setup's weight, and so its price, comes from the rate rules and changes only when an admin edits a rule or a label. With `reported_weights` on, a service account that holds the `weights:write` scope can report a weight per setup (`PUT /api/v1/integration/weights`, described in [the integration guide](integrating.md#report-weights)), and Hourglass applies it within limits you set. The feature is **off by default**, and it is a setting in the database, not a key of the config file: turning it on changes who sets prices, so it is audited like every other setting (before and after value, the whole object).
@@ -227,6 +229,54 @@ What it does, in short:
 - You see both on Admin, Settings: the number of stored weights the limits exclude at once, and the last refused report (time, account, message) as it arrives. The same two are in `last_weights_report` and `last_weights_refusal` of `GET /api/v1/admin/collector`; they are null while the feature is off. The last refusal is kept in memory and is lost at a restart.
 
 **Per-setup override.** A setup can carry a weight override (Admin, Setup inventory, "Weight override", or `weight_override` in `POST` and `PUT /api/v1/admin/setups`). It pins that setup's weight above a reported weight and above the rate rules, whether reported weights are on or off, and is not bound by the reported minimum and maximum. It pins the weight, not the cost: the pressure multiplier still applies. Use it to exempt a setup from reports. On `PUT` an absent field leaves it unchanged, `null` clears it, and a number sets it; it belongs to the setup and survives a rename, and setting and clearing it are audited. A metering policy's `Decision.Weight` above 0 still replaces the result for its hold and poll.
+
+### Automated deployment requests
+
+A developer can ask, from the Setups page, for a setup they hold to be deployed or undeployed, now or at a set time. Hourglass checks the answers against a form you write and passes the request to your own service, which accepts or refuses it, does the work and reports how it goes. Hourglass still never touches your infrastructure. The screens call the service "automation". The feature is **off by default**.
+
+**What you set up**, in this order. The checklist on Admin, Automation shows what is missing.
+
+1. **The receiver.** Mark one webhook in the config file, and restart:
+
+   ```yaml
+   hooks:
+     - type: webhook
+       config:
+         url: https://automation.example.com/hourglass
+         secret: a-long-shared-secret
+         deployment_requests: true
+   ```
+
+   Only one hook may have the key; two stop the start. Use an `https` URL whose certificate the Hourglass host trusts: the call carries whatever the developer typed, passwords included. The service has 30 seconds to answer, and that limit cannot be changed. What the service must do is in the [integration guide](integrating.md#carry-out-deployment-requests).
+2. **The form.** Admin, Automation, "Deployment form": the fields a developer fills in for a deploy. An undeploy has no form.
+3. **The service account.** Give the service's account the scopes `deployment_requests:read` (read the open requests) and `deployment_requests:write` (report how a request is going). No existing account has them.
+4. **A test request.** "Send a test request" sends your answers to the service, marked as a test, and shows its decision. It works while the feature is off and stores no request.
+
+Configure a provider as well. Without one, no setup is ever seen as deployed, so Undeploy is never offered.
+
+**The setting** is on the same page and takes effect at once:
+
+| Value | Who can use it |
+| --- | --- |
+| Off (`off`) | Nobody. The Setups page has no new action |
+| Testing (`testing`) | Only the testers you name on the page, by sign-in email. Their requests are real |
+| On for everyone (`on`) | Everyone who can acquire setups |
+
+It cannot leave Off until a form is saved and a receiver is configured. The built-in `admin` account cannot hold a setup, so it can send test requests but cannot be a tester. If you later remove the receiver from the config file, the setting stays as it was but nobody can use the feature; the server logs a warning at start and the Automation page says so.
+
+**Turning it off does not stop open requests.** A scheduled request still goes out at its time, the service can still report, and the holder can still cancel. The Automation page lists every open request, and an admin can cancel a scheduled one or close one that is stuck, with a reason the holder sees.
+
+**What is stored.**
+
+- A request with its answers, and one row per call to the service with the time, the setup, the person, the outcome and the reason of a failure. Both are kept for 90 days, see [Data retention](#data-retention).
+- **Secret answers are never stored or logged**, only whether one was given. A refusal's text is not stored either; the person who sent the request sees it once.
+- The audit log has an entry for each change of the setting, the form and the testers, for each test request (who, when and the outcome, not the answers), and for each request an admin cancels or closes. A developer's own requests are not audited.
+
+**What to know when you run it.**
+
+- A call that is still waiting when Hourglass shuts down is recorded as not delivered, with the reason `timeout`, and its request is not stored. The developer sends it again.
+- A scheduled request whose time passed while Hourglass was stopped goes out at the next start.
+- "Release the setup when it is deleted" is carried out by a poll: the first successful poll after the service reported success that no longer sees the setup releases it. If you remove the provider from the config file, no setup is seen any more, so the next poll releases every hold that waits for this. A provider that cannot be reached releases nothing, because that poll fails.
 
 ## Branding
 
@@ -577,7 +627,7 @@ Match `max_age` to the poll interval and to how often the service reports. The s
 
 A service account is the identity of your service. It is a separate kind of principal, never a user and never an admin or developer, and its token works only under `/api/v1/integration/`.
 
-1. In Admin, Service accounts, create an account. The name is 1 to 64 letters, digits, `.`, `_` or `-`, and cannot be changed. Give it only the scopes the service needs: `deployments:write`, `pressure:write`, `weights:write`, `state:read`, `holds:release`. `weights:write` allows only `PUT /api/v1/integration/weights`, and no other scope allows that route; no existing account gains it when you upgrade. (`GET` and `PUT /api/v1/admin/service-accounts` do the same from a script.)
+1. In Admin, Service accounts, create an account. The name is 1 to 64 letters, digits, `.`, `_` or `-`, and cannot be changed. Give it only the scopes the service needs: `deployments:write`, `pressure:write`, `weights:write`, `state:read`, `holds:release`, `deployment_requests:read`, `deployment_requests:write`. `weights:write` allows only `PUT /api/v1/integration/weights`, and no other scope allows that route. The last two are for [automated deployment requests](#automated-deployment-requests), one route each. No existing account gains a scope when you upgrade. (`GET` and `PUT /api/v1/admin/service-accounts` do the same from a script.)
 2. Issue a token. It looks like `hgsa_<id>_<64 hex characters>` and is shown once. Only its hash is stored. Put it in the service's secret store.
 3. To rotate: issue a second token for the same account, switch the service to it, check that the first token's last-used time in the UI stops moving, then revoke the first. An account can have several live tokens at once, so there is no gap. Tokens can have an expiry; give them one if your secret manager can rotate them.
 4. To cut a service off at once, disable the account (every token stops working) or revoke the one token.
@@ -765,12 +815,27 @@ This release adds one migration, `0009`, and the Manager role: managers have a t
 - **Added response fields and values. Nothing is removed or renamed.** `user.roles` can contain `manager`; the ledger entry types `assignment` and `takeback` appear in `GET /api/v1/me/ledger`; `GET /api/v1/me`, `GET /api/v1/admin/users` and `GET /api/v1/admin/settings` gain fields; nine routes are new. Clients and webhook consumers must tolerate a role value or entry type they do not know. See [Integrating](integrating.md).
 - **`period.closed` counts people with rows.** Its `users` count is the number of people for whom the rollover wrote a row. With no manager-only users the count is what it was.
 
+### Upgrading to v1.10.0 (automated deployment requests; migration 0012)
+
+Going from v1.9.0 to v1.10.0 adds one migration, `0012`, and [automated deployment requests](#automated-deployment-requests). The feature is **off after the upgrade** and stays off until an admin turns it on. No configuration change is needed, and until then users see nothing new.
+
+- **Back up first, and keep the backup.** There is no down migration. See [Backup and restore](#backup-and-restore).
+- **The migration only adds.** `0012` creates five empty tables (`deployment_form`, `deployment_request_ids`, `deployment_testers`, `deployment_requests`, `deployment_calls`) and two indexes. No existing table or row is changed or copied, so it does not grow with your data. It runs in one transaction: if the first start fails in it, the database is still at version 11 and the old binary starts on it.
+- **Going back needs the backup, and the receiver key removed.** v1.9.0 refuses a database at version 12 (`database schema version 12 is newer than this binary`). It also refuses to start with `deployment_requests` in a webhook's config, a key it does not know. Stop, take the key out of the config file, restore the backup and start the old version; whatever was written since is lost.
+- **No existing service account can use the new routes.** `deployment_requests:read` and `deployment_requests:write` are new scopes that no account holds until an admin adds them.
+- **Added to the API. Nothing is removed or renamed.** There are fourteen new routes, eight new error codes, and `fields` and `reason` in an error's `details`. In `GET /api/v1/setups` a setup can carry `automation`, and in `GET /api/v1/me/holds` a hold can carry `open_request` and `automation_available`; all three are absent while the feature is off and no request is open.
+- **Two new event types**, `deployment_request.due` and `deployment_request.cancelled`. A webhook without a `types` list gets them once people use the feature.
+- **One log line changed, on every route.** A request that fails only because its client went away is logged as `client went away` at level `info`. It used to be `request failed` at level `error`. If you count error lines, expect fewer.
+
 ## Data retention
 
 | Data | Kept |
 | --- | --- |
 | Usage samples | 13 months |
 | Event deliveries | 90 days |
+| Deployment requests that have ended | 90 days after they ended. The latest request of a hold that is still active is kept until the hold ends or has a newer request |
+| Calls to the service that receives deployment requests | 90 days |
+| The deployment form and the testers | Kept. A saved form replaces the one before; the audit log has both |
 | Expired sessions | Deleted daily and at each sign-in |
 | Ledger: debits | One row per poll for the current day and the seven days before it; older days are rolled up to one row per user, hold and day (see below) |
 | Ledger: allowance, grant, reset and every other entry | Kept as written, never pruned or changed |
@@ -802,6 +867,8 @@ sqlite3 /data/hourglass.db "VACUUM"
 - One instance. One process owns the database; there is no high availability, and running two against one file is not supported.
 - TLS is optional and static: one certificate, read at start, no reload and no automatic issuing (ACME). In split mode the UI container cannot reach an API that serves a self-signed certificate.
 - The event queue is in memory: events still queued at shutdown are lost, and nothing is retried.
+- Automated deployment: after a deploy or undeploy succeeds, Hourglass does not know whether the setup is deployed until the next successful poll. For up to one poll interval nobody can ask for a deploy or undeploy of that setup, a new holder included.
+- Automated deployment: a request that ends while the feature is off, for example because it failed, is no longer shown to its holder. Admins see it on the Automation page.
 - The local admin password cannot be reset without database access.
 - The ledger roll-up age (seven days) is fixed: there is no setting and no way to turn the roll-up off, and compacted rows cannot be expanded again.
 - Pre-approval matches the `email` claim only, by whole address (no wildcard or domain entries). The file is read at start only.

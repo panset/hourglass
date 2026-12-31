@@ -705,7 +705,8 @@ func TestWGT11_RouteNeedsWeightsWriteAndTheScopeOpensNothingElse(t *testing.T) {
 // D3: the scope exists, comes after holds:release, and no existing account
 // gains it.
 func TestWGT11_ScopeAddedLastAndNotGrantedToExistingAccounts(t *testing.T) {
-	want := []string{"state:read", "pressure:write", "deployments:write", "holds:release", "weights:write"}
+	want := []string{"state:read", "pressure:write", "deployments:write", "holds:release", "weights:write",
+		"deployment_requests:read", "deployment_requests:write"}
 	if !reflect.DeepEqual(auth.Scopes(), want) {
 		t.Errorf("Scopes() = %v, want %v", auth.Scopes(), want)
 	}

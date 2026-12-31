@@ -239,6 +239,8 @@ func TestEXT6_EventTypesMatchSpecTable(t *testing.T) {
 		{"user.approved", false},
 		{"period.closed", false},
 		{"poll.failed", false},
+		{"deployment_request.due", false},
+		{"deployment_request.cancelled", false},
 	}
 	got := EventTypes()
 	if len(got) != len(table) {
