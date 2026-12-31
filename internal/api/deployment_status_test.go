@@ -455,3 +455,70 @@ func TestDEP13_CancelledIsNeverToldBeforeDue(t *testing.T) {
 		wantList(t, "events", got, want...)
 	}
 }
+
+// DEP-17 through the status route: whatever the service reports, the hold is
+// charged like a twin without a request, and stays held and not deployed until
+// the provider says otherwise.
+func TestDEP17_AReportedStatusChangesNoCharge(t *testing.T) {
+	for _, end := range []string{"succeeded", "failed"} {
+		t.Run(end, func(t *testing.T) {
+			e := newDepEnv(t)
+			svc := e.service()
+			// Two holds taken at one moment, metered from one poll.
+			if code := e.release(); code != 200 {
+				t.Fatalf("release: %d", code)
+			}
+			e.h = e.hold(e.lab, e.alice.user.ID)
+			twin := e.hold(e.setup("lab-04", true, map[string]string{"tier": "gold"}), e.dev("bob").user.ID)
+			e.clk.Advance(5 * time.Minute)
+			e.poll()
+			id := e.submitted(e.deploy())
+			// alike compares the two holds, their samples and their ledgers.
+			alike := func(when string, samples int) {
+				t.Helper()
+				type charged struct {
+					hold    store.Hold
+					samples []store.UsageSample
+					ledger  []store.LedgerEntry
+				}
+				of := func(hold int64) (c charged) {
+					var err error
+					if c.hold, err = e.st.GetHold(uBg, hold); err != nil {
+						t.Fatal(err)
+					}
+					if c.samples, err = e.st.ListUsageSamples(uBg, hold); err != nil {
+						t.Fatal(err)
+					}
+					if c.ledger, err = e.st.ListLedger(uBg, c.hold.UserID, e.led.CurrentPeriod()); err != nil {
+						t.Fatal(err)
+					}
+					c.hold.ID, c.hold.SetupID, c.hold.UserID = 0, 0, 0
+					for i := range c.samples {
+						c.samples[i].ID, c.samples[i].HoldID = 0, 0
+					}
+					for i := range c.ledger {
+						c.ledger[i].ID, c.ledger[i].UserID, c.ledger[i].HoldID = 0, 0, nil
+					}
+					return c
+				}
+				a, b := of(e.h.ID), of(twin.ID)
+				if len(a.samples) < samples || len(a.ledger) < samples {
+					t.Fatalf("%s: %d samples and %d ledger entries, want %d: nothing is compared", when, len(a.samples), len(a.ledger), samples)
+				}
+				if !reflect.DeepEqual(a, b) {
+					t.Errorf("%s\n%+v\nthe twin\n%+v", when, a, b)
+				}
+				if a.hold.DeployedAt != nil || a.hold.ReleasedAt != nil {
+					t.Errorf("%s: deployed %v, released %v", when, a.hold.DeployedAt, a.hold.ReleasedAt)
+				}
+			}
+			for i, phase := range []string{"in_progress", end} {
+				uWantOK(t, svc.report(id, `{"phase":"`+phase+`"}`), 200)
+				alike("after the report "+phase, i+1)
+				e.clk.Advance(5 * time.Minute)
+				e.poll()
+				alike("after the poll that follows "+phase, i+2)
+			}
+		})
+	}
+}

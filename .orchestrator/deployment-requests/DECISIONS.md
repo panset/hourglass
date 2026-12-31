@@ -517,3 +517,116 @@ server or a browser.
   Put to the owner; verifier 15 reproduces it.
 - Smaller: Change is not offered when the server would refuse it; `form_revision` is absent when the
   feature is not available. Verification 15 started.
+
+## 2026-12-30 Task 15 (VERIFY the permissions, fable): pass; 12b, 13, 14 verified and committed (521e1ce)
+
+Run by the verifier, uncached: 1015 top-level Go tests (2518 subtests), four full runs with no failure;
+520 UI tests; 840 matrix cases. On a real server: 2804 calls, 2586 of 2588 expectations met (the two
+are the existing failed-token limiter answering 429); a non-tester in testing got exactly what off
+gives (140 of 140 pairs); every refusal for someone else's request was byte-equal to the one for a
+missing id. 42 breaks red. No existing assertion weakened. Task 13's and 14's decisions accepted (a
+removed provider releases at the next poll, a failed poll never does). Eight findings, none blocking:
+1. DEP-16 is not met after a change: the `replaced` row becomes the last ended request and hides an
+   earlier Failed in the admin's list. To close before task 16; the design's wording is with the owner.
+2. A thin inference about a recent success on a freed setup, for one poll interval.
+3. The MGR-10 guard exempts by substring. 4. The `writeError` log change is acceptable under DEP-24 and
+   wants a line in the upgrade notes (task 22). 5. DEP-17 through the status route is pinned only under
+   DEP-14 names, and one of those tests panics after a failed check. 6. A request that fails while off
+   is invisible to its holder. 7. Three design silences. 8. One cosmetic.
+Not verified: any UI page; the browser e2e suite; a real store failure after a client left; the 90-day
+prune live; task 14's manager-only case (unreachable). `matrix.tsv` (the step-2 table, 417 KB) is left
+untracked. Task 18 started; 15b waits for the owner's three answers.
+
+## 2026-12-30 Task 18 (the whole path as one Go test): done, to be verified by 20
+
+`TestDEP25_WholePathWithAScriptedService` walks off to released and the three variants through the
+real handlers with a scripted HTTP service (the conformance fake over real HTTP; core tests may not
+import the webhook hook, which is left to task 19). `./ci.sh` passes; 1016 Go tests; three breaks red;
+200 runs and 50 under `-race` clean. No product defect found. For task 21: an SSO user reaches the
+service with an empty `username`, as in today's hold events; the guide should point to `id` or `email`.
+Decided by the orchestrator: task 16 starts without waiting for 15b. The owner's three open points do
+not change what 16 builds: the request table renders the rows the server sends, and a `replaced` row
+gets the Cancelled badge and no wording of its own until the owner has answered.
+
+## 2026-12-30 The owner's three answers after verifications 12 and 15 ("I accept your recommendations")
+
+17: a `replaced` request is not a setup's last result (D146). 18: the call log keeps only that a call
+was refused (D147); the orchestrator applied it to a test request's call row too, for the same reason,
+and told the owner. 19: a test request is audited (D148). Recorded in `docs/decisions.md` and in
+`tasks/OWNER-ANSWERS-UX.md`, fourth round. The requirements are not edited: DEP-28's "stores and
+schedules nothing" is read as "no request"; pointed out to the owner. Task 15b started beside 16 (Go
+only against UI only); it edits the design at the three points; verification 20 covers it. Not taken
+into 15b, left for the final report: findings 2 (a thin inference for one poll interval), 6 (a request
+that fails while the feature is off is invisible to its holder) and 7 (design silences, for task 22).
+
+## 2026-12-30 Task 16 (admin UI): partial on a brief conflict, resumed
+
+Built and tested (594 UI tests, 520 before; 20 breaks red; seen in Chromium at 1280 and 400 px), but
+the navigation entry was left hidden: showing it changes two exact link lists in the existing
+`ui/src/shell/manager-shell.test.tsx`, which the brief forbade. Not "too hard": a conflict in the
+brief. Decided by the orchestrator, REVIEW for the owner (to be added to D145's kind in
+`docs/decisions.md`): the two lists may gain the one entry, provided they are an admin's lists; the
+agent adds its own test that a manager-only user and a developer get no entry. Its `./ci.sh` failed on
+`//hooks/webhook:webhook_test` (`TestDEP5_NothingTheServiceRepeatsLeavesTheCallPath/a_refusal`), which
+is 15b's work in progress (D147); that test is outside 15b's write scope, so expect 15b to report it.
+Departures from `UX.md` for verifier 20 to judge: Time column 256 px, not 232; no "Automation:" prefix
+in the request table; Preview omits "You keep holding"; singular forms for a count of one.
+
+## 2026-12-30 Task 16 (admin UI): done, to be verified by 20
+
+The entry shows to admins only; both edited lists are an admin's (D149, REVIEW). 596 UI tests on the
+UI targets; the whole `./ci.sh` waits for 15b. Task 17 started beside 15b (UI only against Go only).
+
+## 2026-12-30 Task 15b: partial on the brief's scope, resumed
+
+D146, D147, findings 3 and 5 and the design edits were in the tree; D148 only as a patch, because it
+changes `TestDEP28_TestRequestStoresNothingAndNeedsNoHold` (which allowed only a call row) and D147
+changes one assertion in `hooks/webhook`, outside the brief's scope. Not "too hard". Decided by the
+orchestrator, following the owner's D147 and D148: both edits allowed (the DEP-28 test still asserts
+no request, schedule or hold, and no answer in the audit entry); three out-of-date descriptions in
+`api/openapi.yaml` brought into line, text only, with the schema regenerated (comments only). These
+tests were written in this job (tasks 08 and 10), not before it; no REVIEW row needed beyond D147/D148.
+
+## 2026-12-30 Task 15b: done, to be verified by 20
+
+All six points and four design edits in the tree; `./ci.sh` exit 0, 43 of 43. Its "909 Go tests" was
+a narrower run (four trees, 25 packages); by task 18's command, `go test -count=1 ./...`, 1020
+top-level tests in 38 packages pass: 1016 plus four new (`TestDEP16_AChangedRequestIsNotTheLastResult`,
+`TestDEP5_RefusalTextIsNotStored`, `TestDEP17_AReportedStatusChangesNoCharge`,
+`TestDEP28_ATestRequestIsAudited`). Five existing assertions of this job's own tests edited, listed in
+its RESULT.md. `api/openapi.yaml`: three descriptions, text only; the schema regenerated, comments only.
+Seen once and not caused by this task: `TestUPG4_ApplicationStartsOnV161DatabaseMigratesAndRestartsClean`
+failed with "database is locked" (`internal/app/upgrade_v161_test.go:196`), then passed 8 repeats: the
+older start tests' read helpers lack the busy timeout (06c's finding). The owner was asked whether to
+fix it as an extra task. For verifier 20: check 15b's five edited assertions and the RESULT's count.
+
+## 2026-12-30 Task 17 (the Setups row, Deploy, Acquire and deploy): done, to be verified by 20
+
+Built on 16's renderer; `./ci.sh` exit 0 (43 of 43); 744 UI tests (596 before), no existing test
+edited; 1020 Go tests; 39 breaks red. Widths of `UX.md` 2.4 hold on a Mac at 1280 and 1265 px
+(168/224/264/176/320); with "Transfer pending" and a long holder name the table is 1181 px and
+scrolls, which 2.4 accepts. Not done: a real Linux or Windows browser (a container command through a
+forwarder on all interfaces was refused by the permission system; not retried, and not to be worked
+round; told to the owner). A pulled Playwright image is left on the machine, unused. Left for 17b: the
+Undeploy button is inert; the status text opens the details at "Price". `BRAND-1` failed once under
+load and in none of 9 later runs; not investigated (for verifier 20). Task 17b started.
+
+## 2026-12-30 Task 17b (details, Undeploy, Transfer and Release): done, to be verified by 20
+
+`./ci.sh` exit 0; 895 UI tests (744 before), 1020 Go tests; no existing test edited; 41 breaks red;
+seen in Chromium on a Mac through a request's whole life. Departures from `UX.md` for 20 to judge:
+"Deploy again, or release it..." left out when Deploy is not offered; Release says "Could not check..."
+when a label selector hides the setup; a Change refused with `conflict` shows the API's reason; a rule
+above "When" in the Undeploy dialog. Not checked: Linux or Windows browsers, a screen reader. Ten
+small decisions in its RESULT.md. Task 19 started.
+
+## 2026-12-30 Task 19 (the whole path in a browser): done, to be verified by 20
+
+Steps D1 to D14 in `integration.spec.ts` through the real UI, the real webhook hook and a scripted
+service; `e2e/run.sh integration` three in a row (36 steps, about 30 minutes each) and `both` three in
+a row (4 tests, 56 steps, about 40 minutes each), on the alternative ports; `./ci.sh` exit 0. Two
+breaks red (D3, D10). No product defect. Two runs were lost to the laptop sleeping (lid closed); not
+counted. The author made the D1 to D14 list itself (no document lists it), raised Playwright's test
+limit from 40 to 60 minutes and added `E2E_STEPS`. Not covered in a browser: split mode, Change,
+Cancel, failed, overdue, Transfer; the leak search was not tried against a deliberate leak. All passed
+to verifier 20. Verification 20 started.

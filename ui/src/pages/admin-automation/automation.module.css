@@ -1,0 +1,128 @@
+/* SPDX-License-Identifier: MIT */
+.modes {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-control);
+}
+.mode {
+  display: grid;
+  grid-template-columns: 16px 140px 1fr;
+  gap: 4px 8px;
+  align-items: baseline;
+}
+.mode input {
+  margin: 0;
+  align-self: center;
+}
+.checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.item {
+  display: grid;
+  grid-template-columns: 240px 1fr auto;
+  gap: 4px var(--gap-card);
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-row-rule);
+}
+.itemName {
+  display: grid;
+  grid-template-columns: 1fr 104px;
+  align-items: center;
+  justify-items: start;
+  gap: 8px;
+}
+.itemText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 639px) {
+  .item {
+    grid-template-columns: 1fr;
+  }
+  .itemName {
+    display: flex;
+  }
+  .mode {
+    grid-template-columns: 16px 1fr;
+  }
+  .mode > :last-child {
+    grid-column: 2;
+  }
+}
+.message {
+  margin-top: 4px;
+  /* the room of the 256 px column, also where the table scrolls */
+  min-width: 232px;
+  max-width: 320px;
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+.bad {
+  color: var(--color-red);
+}
+.outcome {
+  display: inline-block;
+  min-width: 232px;
+  overflow-wrap: anywhere;
+}
+.setup {
+  display: inline-block;
+  min-width: 80px;
+}
+.filter {
+  max-width: 320px;
+}
+.testerForm {
+  max-width: 420px;
+}
+.testerRow {
+  display: flex;
+  gap: 8px;
+}
+.testerRow > input {
+  flex: 1;
+  min-width: 0;
+}
+.mono {
+  font-family: var(--font-mono);
+}
+.lines {
+  margin: 0;
+}
+.lines + .lines {
+  margin-top: 4px;
+}
+.presetRow {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.presetRow > :not(button) {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.condition {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-control);
+  padding-left: 22px;
+}
+.back {
+  align-self: flex-start;
+  margin-bottom: -20px;
+}
+.bannerRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}

@@ -10,13 +10,15 @@ export type ServiceToken = S["ServiceToken"];
 export type IssuedServiceToken = S["IssuedServiceToken"];
 export type ServiceScope = S["ServiceScope"];
 
-/** The five scopes, with what each lets the service do (SVC-3). */
+/** The seven scopes, with what each lets the service do (SVC-3). */
 export const SCOPES: { scope: ServiceScope; hint: string }[] = [
   { scope: "state:read", hint: "read the state of every setup and hold" },
   { scope: "pressure:write", hint: "report lab pressure" },
   { scope: "deployments:write", hint: "report which setups are deployed" },
   { scope: "holds:release", hint: "release any hold" },
   { scope: "weights:write", hint: "report a weight per setup" },
+  { scope: "deployment_requests:read", hint: "read the open deployment requests" },
+  { scope: "deployment_requests:write", hint: "report how a deployment request is going" },
 ];
 
 const base = "/api/v1/admin/service-accounts";

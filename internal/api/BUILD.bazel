@@ -65,6 +65,7 @@ go_test(
         "deployment_requests_test.go",
         "deployment_secret_test.go",
         "deployment_status_test.go",
+        "deployment_walk_test.go",
         "display_names_test.go",
         "greeting_test.go",
         "helpers_test.go",

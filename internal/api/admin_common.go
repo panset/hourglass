@@ -37,6 +37,8 @@ const (
 	auditAutomationMode         = "automation.mode"
 	auditAutomationTesterAdd    = "automation.tester_add"
 	auditAutomationTesterRemove = "automation.tester_remove"
+	// auditAutomationTestRequest is a test request sent (DEP-28, D148).
+	auditAutomationTestRequest = "automation.test_request"
 )
 
 // adminErr is a refusal raised inside an admin transaction: it carries the

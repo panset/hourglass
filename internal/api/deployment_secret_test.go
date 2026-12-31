@@ -5,18 +5,21 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/panset/hourglass/internal/api/apierr"
 	"github.com/panset/hourglass/internal/deployments"
 	"github.com/panset/hourglass/pkg/hourglass"
 )
@@ -246,4 +249,57 @@ func secretAppearsNowhere(t *testing.T, secret string) {
 		look("the database file"+suffix, string(raw))
 	}
 	t.Logf("looked in %d places", seen)
+}
+
+// D147: a refusal that holds the secret in a form no redaction knows leaves it
+// in no stored row. The person who typed it still gets the service's words.
+func TestDEP5_RefusalTextIsNotStored(t *testing.T) {
+	const secret = `Zq7Wx4Kv&<"Tb6Yc2Hd`
+	reversed := []byte(secret)
+	slices.Reverse(reversed)
+	for name, changed := range map[string]string{
+		"reversed": string(reversed),
+		"base64":   base64.StdEncoding.EncodeToString([]byte(secret)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newDepEnv(t)
+			scheduled := e.submitted(e.deploy(e.in(time.Hour)))
+			said := "Wrong code " + changed
+			e.receiver.SetAnswer(hourglass.DeploymentAnswer{Message: said, Fields: map[string]string{"access_code": said}})
+			secretly := mods{"answers": mods{"channel": mods{"choice": "stable"}, "build": mods{"text": "4711"}, "access_code": mods{"secret": secret}}}
+			for _, m := range []mods{{"replaces": scheduled}, nil} {
+				if m == nil {
+					uWantOK(t, e.cancel(&e.alice, scheduled, ""), 200)
+				}
+				rec := e.submit(&e.alice, e.deploy(secretly, e.in(2*time.Hour), m))
+				if _, msg := adErr(t, rec, 409, apierr.DeploymentRefused); msg != said {
+					t.Errorf("the holder reads %q, want %q", msg, said)
+				}
+				if d := detailsOf(t, rec); !reflect.DeepEqual(d, ujobj{"fields": ujobj{"access_code": said}}) {
+					t.Errorf("the holder reads details %v", d)
+				}
+			}
+			got := uWantOK(t, e.send("POST", testRequestPath, string(adBytes(secretly))), 200)
+			if got["outcome"] != "refused" || got["message"] != said || !reflect.DeepEqual(got["fields"], any(ujobj{"access_code": said})) {
+				t.Errorf("the admin reads %v", got)
+			}
+			wantList(t, "calls", e.calls(), "submit 1 accepted", "change 2 refused", "submit 3 refused", "test - refused")
+			for _, c := range adArr(t, uWantOK(t, e.get(automationPath), 200), "calls") {
+				if m := c.(ujobj)["message"]; m != nil {
+					t.Errorf("a call is shown with the message %v", m)
+				}
+			}
+			e.flushEvents()
+			for table, rows := range e.tableRows() {
+				for _, row := range rows {
+					if strings.Contains(row, changed) || strings.Contains(row, "Wrong code") {
+						t.Errorf("the refusal's text is in %s: %s", table, row)
+					}
+				}
+			}
+			if log := e.logs.String(); strings.Contains(log, "Wrong code") {
+				t.Errorf("the refusal's text is in the log: %s", log)
+			}
+		})
+	}
 }

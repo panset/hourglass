@@ -47,3 +47,13 @@ recommendation each. The owner's reply, word for word: "I accept your recommenda
 
 Who decided: the owner. Not decided, and so not done: adding a busy timeout to the read helpers of the
 older start tests (the orchestrator made no recommendation; the owner's reply does not cover it).
+
+## Fourth round, 2026-12-30 (after verifications 12 and 15)
+
+The owner's words: "I accept your recommendations".
+
+| # | Question | Answer | Follows |
+| --- | --- | --- | --- |
+| 17 | DEP-16: does a request that was only changed count as a setup's last result in the admin's list? | No: leave `replaced` out | D146; design G; task 15b |
+| 18 | What does the call log keep when the service refuses? | Only that it was refused; the holder still sees the text | D147; task 15b |
+| 19 | Is a test request audited? | Yes: who, when, the outcome, never an answer | D148; design F and G; task 15b |

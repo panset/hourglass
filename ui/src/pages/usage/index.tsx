@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // My usage (`/usage`): balance, burn, projection, pressure, holds, tokens per day, ledger. Every number is an API field (UI-1).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
 import { getMe, getPressure } from "../../api/endpoints";
-import { Alert, AppLink, Badge, Button, Select, Table, Time, useToast, zoneLabel } from "../../components";
+import { Alert, AppLink, Badge, Button, Select, Table, Time, zoneLabel } from "../../components";
 import { useApi } from "../../hooks/useApi";
 import { POLL_INTERVAL_MS } from "../../hooks/usePolling";
 import {
@@ -18,16 +18,16 @@ import {
 } from "../../lib/format";
 import { actorWithRelation, sessionHasOwnTokens } from "../../lib/team";
 import { useSession } from "../../shell/session";
+import { acquiredText } from "../setups/openRequest";
 import { OwnerActions, TransferDialog, type TransferSelection } from "../setups/TransferDialog";
+import { useRelease, type ShownHold } from "../setups/useRelease";
 import { BarChart } from "./BarChart";
 import {
   elapsedSince,
   getMyLedgerPage,
   LEDGER_PAGE_SIZE,
-  isPendingRelease,
   getMyUsage,
   listActiveHolds,
-  releaseHold,
   type Hold,
   type LedgerEntry,
   type LedgerView,
@@ -59,6 +59,8 @@ const detail = (e: LedgerEntry, managerName?: string) => {
   return parts.join(": ");
 };
 
+const shownHold = (h: Hold): ShownHold => ({ holdId: h.id, setup: h.setup_name, request: h.open_request, releasing: !!h.release_requested_at });
+
 function Loading() {
   return <p role="status">Loading…</p>;
 }
@@ -69,7 +71,6 @@ function Failed({ error }: { error: ApiError }) {
 
 export default function UsagePage() {
   const session = useSession();
-  const toast = useToast();
   // The built-in admin has no tokens; a manager-only person has none either (T1): they get a pointer to My team instead.
   const local = session.is_local_admin;
   const managerOnly = !local && !sessionHasOwnTokens(session);
@@ -79,14 +80,15 @@ export default function UsagePage() {
   // Cursors of the pages visited after the first: the page shown is cursors[cursors.length - 1], or the first page when empty.
   // A cursor is meant for the period and view it came from, so changing either drops them all.
   const [cursors, setCursors] = useState<string[]>([]);
-  const [releasing, setReleasing] = useState<number | null>(null);
   const [transfer, setTransfer] = useState<TransferSelection>();
-  const [releaseError, setReleaseError] = useState<string>();
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   const poll = { pollMs: POLL_INTERVAL_MS };
   const pressure = useApi(getPressure, [], poll);
   const me = useApi(getMe, [], { ...poll, enabled: personal });
-  const holds = useApi(listActiveHolds, [], { ...poll, enabled: personal });
+  // The newest read of the holds: a release may have to wait for its answer.
+  const lastRead = useRef<ReturnType<typeof listActiveHolds>>();
+  const holds = useApi(() => (lastRead.current = listActiveHolds()), [], { ...poll, enabled: personal });
   const transferHold = transfer && holds.data?.holds.find((h) =>
     h.id === transfer.holdId && !h.release_requested_at && h.offer_version === transfer.version
   );
@@ -123,26 +125,19 @@ export default function UsagePage() {
     .sort()
     .reverse();
 
-  const release = async (h: Hold) => {
-    setReleasing(h.id);
-    setReleaseError(undefined);
-    try {
-      const done = await releaseHold(h.id);
-      toast.push(
-        isPendingRelease(done)
-          ? `Release requested for ${h.setup_name}. It completes when the setup is torn down.`
-          : `Released ${h.setup_name}.`,
-        "success",
-      );
+  const { releasing, error: releaseError, release, dialog: releaseDialog } = useRelease({
+    readAgain: async (h) => {
+      holds.reload();
+      const found = (await lastRead.current!).holds.find((x) => x.id === h.holdId);
+      return found && shownHold(found);
+    },
+    reload: () => {
       holds.reload();
       me.reload();
       ledger.reload();
-    } catch (e) {
-      setReleaseError(e instanceof ApiError ? e.message : "Release failed.");
-    } finally {
-      setReleasing(null);
-    }
-  };
+    },
+    headingRef,
+  });
 
   const m = me.data;
   const p = pressure.data;
@@ -151,7 +146,7 @@ export default function UsagePage() {
     <div className="page">
       <div className={styles.region}>
         <div className={styles.titleRow}>
-          <h1>My usage</h1>
+          <h1 ref={headingRef} tabIndex={-1}>My usage</h1>
           {personal && options.length > 0 ? (
             <label className={styles.month}>
               Month
@@ -263,7 +258,9 @@ export default function UsagePage() {
                       key: "state",
                       header: "State",
                       render: (h) =>
-                        h.deployed ? <Badge tone="blue">Deployed</Badge> : <Badge tone="grey">Acquired · deploying</Badge>,
+                        h.deployed ? <Badge tone="blue">Deployed</Badge> : (
+                          <Badge tone="grey">{acquiredText(!!h.automation_available || !!h.open_request, h.open_request)}</Badge>
+                        ),
                     },
                     {
                       key: "cost",
@@ -285,10 +282,11 @@ export default function UsagePage() {
                           </span>
                         ) : (
                           <OwnerActions
+                            holdId={h.id}
                             pending={!!h.transfer_to}
                             disabled={releasing === h.id}
                             onTransfer={() => setTransfer({ holdId: h.id, version: h.offer_version })}
-                            onRelease={() => void release(h)}
+                            onRelease={() => void release(shownHold(h))}
                           />
                         ),
                     },
@@ -304,6 +302,7 @@ export default function UsagePage() {
             {transfer && (
               <TransferDialog hold={transferHold} onClose={() => setTransfer(undefined)} reload={holds.reload} />
             )}
+            {releaseDialog}
             <div className={styles.columns}>
               <section aria-label="Tokens per day">
                 <h2 style={{ fontSize: 16, margin: "0 0 12px" }}>Tokens per day</h2>

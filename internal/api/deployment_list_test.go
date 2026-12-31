@@ -277,3 +277,42 @@ func TestDEP23_EveryNewRouteForEveryPrincipalInEveryMode(t *testing.T) {
 		t.Errorf("%d combinations, want %d", n, all)
 	}
 }
+
+// D146: a request that was only changed is not the last result of its setup.
+// One its holder cancelled, or one that ended with its hold, is.
+func TestDEP16_AChangedRequestIsNotTheLastResult(t *testing.T) {
+	e := newDepEnv(t)
+	want := func(when string, entries ...string) {
+		t.Helper()
+		short, _ := e.list()
+		wantList(t, when, short, entries...)
+	}
+	later := func(m ...mods) int64 {
+		t.Helper()
+		e.clk.Advance(time.Minute)
+		return e.submitted(e.deploy(append(m, e.in(time.Hour))...))
+	}
+	first := later()
+	moved := later(mods{"replaces": first})
+	want("changed before any result", fmt.Sprintf("lab-03 %d scheduled", moved))
+	uWantOK(t, e.cancel(&e.alice, moved, ""), 200)
+
+	failed := e.submitted(e.deploy())
+	e.clk.Advance(time.Minute)
+	uWantOK(t, e.service().report(failed, `{"phase":"failed","message":"No disk left."}`), 200)
+	second := later(mods{"replaces": later()})
+	want("a failure, then a changed request", fmt.Sprintf("lab-03 %d scheduled", second), fmt.Sprintf("lab-03 %d failed", failed))
+
+	e.clk.Advance(time.Minute)
+	uWantOK(t, e.cancel(&e.alice, second, ""), 200)
+	want("cancelled by the holder", fmt.Sprintf("lab-03 %d cancelled", second))
+	last := later()
+	e.clk.Advance(time.Minute)
+	if code := e.release(); code != 200 {
+		t.Fatalf("release: %d", code)
+	}
+	want("ended with its hold", fmt.Sprintf("lab-03 %d cancelled", last))
+	if r := e.stored(last).EndReason; r != store.DeploymentEndHoldReleased {
+		t.Errorf("ended as %q", r)
+	}
+}

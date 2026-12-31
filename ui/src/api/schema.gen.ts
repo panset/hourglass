@@ -1355,8 +1355,9 @@ export interface paths {
          * Send a test request to the integration service
          * @description DEP-28. Checks the answers against the saved form and sends them to the
          *     integration service as a developer's submit would be sent, marked as a
-         *     test. Nothing is scheduled and no hold is needed; only the call itself
-         *     is logged. Works in every value of the setting. How the test ended is
+         *     test. Nothing is scheduled and no hold is needed; the call is
+         *     logged, and an audit entry says who sent it and how it ended, without
+         *     an answer. Works in every value of the setting. How the test ended is
          *     data, so the answer is 200 also when the service refused it or could not
          *     be reached; it can take 30 seconds.
          *
@@ -1381,9 +1382,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Open deployment requests and the last ended one of each setup
-         * @description DEP-16. Every open request, oldest first, then the request that ended
-         *     last on each setup. Answers in every value of the setting. An ended
+         * Open deployment requests and the last result of each setup
+         * @description DEP-16. Every open request, oldest first, then the last result
+         *     of each setup: the request that ended last, leaving out one that was
+         *     only changed (`replaced`). Answers in every value of the setting. An ended
          *     request is kept for 90 days, and longer while it is the latest of an
          *     active hold. The answers of a request are read from
          *     `GET /api/v1/deployment-requests/{id}`.
@@ -2888,7 +2890,7 @@ export interface components {
              * @enum {string|null}
              */
             reason: "unreachable" | "timeout" | "certificate" | "status" | "invalid_reply" | null;
-            /** @description What the service said when it refused, with secrets redacted; `HTTP 502` or the like when `reason` is `status`. */
+            /** @description `HTTP 502` or the like when `reason` is `status`; null for any other call. What the service said when it refused is not kept. */
             message: string | null;
             /** Format: int64 */
             duration_ms: number;

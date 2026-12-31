@@ -115,29 +115,24 @@ func TestDEP5_ReceiverEchoIsRedacted(t *testing.T) {
 				res.Message != c.want || !reflect.DeepEqual(res.Fields, want) {
 				t.Errorf("got %+v, want message %q and fields %v", res, c.want, want)
 			}
-			if row := e.lastRow(); row.Message != c.want {
-				t.Errorf("stored message %q, want %q", row.Message, c.want)
+			if row := e.lastRow(); row.Outcome != "refused" || row.Message != "" {
+				t.Errorf("stored %q with message %q, want refused and none (D147)", row.Outcome, row.Message)
 			}
 			e.wantNowhere(strings.TrimSpace(c.secret), res)
 		})
 	}
-	// A secret at every place around either cut leaves nothing before it.
+	// A secret at every place around the cut leaves nothing before it.
 	t.Run("across the cut", func(t *testing.T) {
 		for _, s := range []string{secret, long} {
 			e := newEnv(t, time.Minute)
-			for _, limit := range []int{maxLogged, MaxMessage} {
-				for _, off := range []int{limit - len(s), limit - len(s) + 1, limit - 5, limit - 1, limit} {
-					if off < 0 {
-						continue
-					}
-					echo := filler[:off] + s + filler
-					e.recv.SetAnswer(hourglass.DeploymentAnswer{Message: echo, Fields: map[string]string{"build": echo}})
-					res := e.svc.Call(store.DeploymentCallSubmit, submit(1, s), twoFields)
-					if len(res.Message) != MaxMessage || len(res.Fields["build"]) != MaxMessage || len(e.lastRow().Message) != maxLogged {
-						t.Errorf("lengths %d, %d and %d", len(res.Message), len(res.Fields["build"]), len(e.lastRow().Message))
-					}
-					e.wantNowhere(s, res)
+			for _, off := range []int{MaxMessage - len(s), MaxMessage - len(s) + 1, MaxMessage - 5, MaxMessage - 1, MaxMessage} {
+				echo := filler[:off] + s + filler
+				e.recv.SetAnswer(hourglass.DeploymentAnswer{Message: echo, Fields: map[string]string{"build": echo}})
+				res := e.svc.Call(store.DeploymentCallSubmit, submit(1, s), twoFields)
+				if len(res.Message) != MaxMessage || len(res.Fields["build"]) != MaxMessage || e.lastRow().Message != "" {
+					t.Errorf("lengths %d, %d and %d", len(res.Message), len(res.Fields["build"]), len(e.lastRow().Message))
 				}
+				e.wantNowhere(s, res)
 			}
 		}
 	})
@@ -200,7 +195,7 @@ func TestCallLogsEveryAttempt(t *testing.T) {
 		want         store.DeploymentCall
 	}{
 		{"submit", "deploy", hourglass.DeploymentAnswer{Accepted: true}, nil, store.DeploymentCall{Outcome: "accepted"}},
-		{"change", "deploy", hourglass.DeploymentAnswer{}, nil, store.DeploymentCall{Outcome: "refused", Message: refusedMessage}},
+		{"change", "deploy", hourglass.DeploymentAnswer{}, nil, store.DeploymentCall{Outcome: "refused"}},
 		{"submit", "undeploy", hourglass.DeploymentAnswer{}, &hourglass.ReceiverError{Reason: hourglass.ReceiverUnreachable},
 			store.DeploymentCall{Outcome: "not_delivered", Reason: "unreachable"}},
 		{"submit", "deploy", hourglass.DeploymentAnswer{}, &hourglass.ReceiverError{Reason: hourglass.ReceiverStatus, HTTPStatus: 503},

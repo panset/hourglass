@@ -315,11 +315,22 @@ func (q *queries) LatestDeploymentRequestsOfUser(ctx context.Context, userID int
 }
 
 // LastEndedDeploymentRequests returns the request that ended last on each
-// setup, by setup id (DEP-16).
+// setup, by setup id, whatever ended it.
 func (q *queries) LastEndedDeploymentRequests(ctx context.Context) ([]DeploymentRequest, error) {
+	return q.lastEndedDeploymentRequests(ctx, `ended_at IS NOT NULL`)
+}
+
+// LastDeploymentResults is LastEndedDeploymentRequests without the requests
+// that were only changed: those live on as the request that replaced them
+// (DEP-16, D146).
+func (q *queries) LastDeploymentResults(ctx context.Context) ([]DeploymentRequest, error) {
+	return q.lastEndedDeploymentRequests(ctx, `ended_at IS NOT NULL AND end_reason IS NOT '`+DeploymentEndReplaced+`'`)
+}
+
+func (q *queries) lastEndedDeploymentRequests(ctx context.Context, which string) ([]DeploymentRequest, error) {
 	return collect(ctx, q.db, scanDeploymentRequest, `SELECT `+deploymentRequestCols+` FROM (
 		SELECT *, ROW_NUMBER() OVER (PARTITION BY setup_id ORDER BY ended_at DESC, id DESC) AS nth
-		FROM deployment_requests WHERE ended_at IS NOT NULL) WHERE nth = 1 ORDER BY setup_id`)
+		FROM deployment_requests WHERE `+which+`) WHERE nth = 1 ORDER BY setup_id`)
 }
 
 // CountTesterDeploymentRequests counts the requests made while the mode was
@@ -498,7 +509,7 @@ const (
 )
 
 // DeploymentCall is a row of deployment_calls: how one call ended, never what
-// was sent. Message must already be redacted and cut (section F).
+// was sent. Message is Hourglass's own text, never the service's (D147).
 type DeploymentCall struct {
 	ID         int64
 	At         time.Time

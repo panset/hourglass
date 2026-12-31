@@ -37,7 +37,7 @@ func (e *AnswersError) Error() string { return "the answers do not fit the form"
 
 // Test sends the answers as a developer's submit would, marked as a test
 // (DEP-28). It works in every mode, needs no hold, and stores nothing but the
-// call's row. ctx covers reading the form, not the call.
+// call's row; the caller audits it (D148). ctx covers reading the form, not the call.
 func (s *Service) Test(ctx context.Context, user hourglass.User, answers map[string]deployform.Answer) (Result, error) {
 	row, err := s.d.Store.GetDeploymentForm(ctx)
 	noForm := errors.Is(err, store.ErrNotFound)

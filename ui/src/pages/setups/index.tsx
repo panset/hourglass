@@ -8,22 +8,46 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError, api } from "../../api/client";
 import { getMe } from "../../api/endpoints";
 import type { Me } from "../../api/types";
-import { Alert, Badge, Button, Clip, ConfirmDialog, Field, Modal, Select, Table, useToast, type Column } from "../../components";
+import { Alert, Badge, Button, Clip, Field, Select, Table, useToast, type Column } from "../../components";
 import { useApi } from "../../hooks/useApi";
 import { POLL_INTERVAL_MS } from "../../hooks/usePolling";
-import { formatMultiplier, formatRate } from "../../lib/format";
+import { formatRate } from "../../lib/format";
 import { displayNameOf } from "../../lib/person";
 import { sessionHasOwnTokens, sessionIsManager } from "../../lib/team";
 import { isAdmin, useSession } from "../../shell/session";
-import { elapsedSince, isPendingRelease, releaseHold, type Hold, type Setup, type SetupList } from "../usage/holdApi";
+import { elapsedSince, type Hold, type Setup, type SetupList } from "../usage/holdApi";
+import { AcquireDialog } from "./AcquireDialog";
+import { CancelDialog } from "./CancelDialog";
+import { DeployDialog } from "./DeployDialog";
+import { phaseNews, StatusLines } from "./DeploymentStatus";
+import { DetailsDialog, type DetailsAction, type DetailsFocus } from "./DetailsDialog";
+import { acquiredText, openRequestOfSetup } from "./openRequest";
+import type { RequestTarget } from "./requestDialog";
 import { SelectorBox, type SelectorBoxHandle } from "./SelectorBox";
-import { SetupPanel, snapshotOf, type SetupSnapshot } from "./SetupPanel";
+import { snapshotOf, type SetupSnapshot } from "./SetupPanel";
 import { OwnerActions, TransferDialog, type TransferSelection } from "./TransferDialog";
+import { UndeployDialog } from "./UndeployDialog";
+import { useRelease, type ShownHold } from "./useRelease";
 import styles from "./setups.module.css";
 
 const getSetups = (selector: string) =>
   api.get<SetupList>(`/api/v1/setups${selector ? `?selector=${encodeURIComponent(selector)}` : ""}`);
 const acquireSetup = (id: number) => api.post<Hold>(`/api/v1/setups/${id}/acquire`);
+
+/** The open dialog about a request. `from` is the button of the details that opened it: dismissing it goes back there. */
+interface RequestAction {
+  kind: "deploy" | "undeploy" | "cancel";
+  target: RequestTarget;
+  from?: DetailsAction;
+}
+
+/** A hold of the viewer's as Release takes it. */
+const shownHold = (s: Setup): ShownHold => ({
+  holdId: s.holder!.hold_id,
+  setup: s.name,
+  request: openRequestOfSetup(s),
+  releasing: !!s.holder!.release_requested_at,
+});
 
 type StateFilter = "" | "free" | "deployed" | "acquired" | "disabled";
 
@@ -84,20 +108,32 @@ export default function SetupsPage() {
   const [listOpen, setListOpen] = useState(false);
   // The panel holds the setup's id, not a copy, so it follows each refresh.
   const [detailsId, setDetailsId] = useState<number>();
+  const [detailsFocus, setDetailsFocus] = useState<DetailsFocus>("price");
   const lastSnapshot = useRef<SetupSnapshot>();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [transfer, setTransfer] = useState<TransferSelection>();
   const [acquiring, setAcquiring] = useState<Setup>();
   const [acquireBusy, setAcquireBusy] = useState(false);
   const [acquireError, setAcquireError] = useState<string>();
-  const [releasing, setReleasing] = useState<number | null>(null);
-  const [actionError, setActionError] = useState<string>();
+  const [action, setAction] = useState<RequestAction>();
+  // The wider State and action columns, from the first response that offers automated deployment (UX 2.4). They stay
+  // until the page is left, so no column moves at a refresh.
+  const wide = useRef(false);
+  // The viewer's own requests as last seen, to announce a change of phase, and the response they were read from.
+  const phases = useRef(new Map<number, string>());
+  const phasesOf = useRef<SetupList>();
+  const regionRef = useRef<HTMLDivElement>(null);
+  // The row whose dialog about a request closed, and the control that got the focus then.
+  const returning = useRef<{ id: number; el?: HTMLElement | null }>();
 
   const poll = { pollMs: POLL_INTERVAL_MS };
-  const setups = useApi(() => getSetups(selector), [selector], poll);
+  // The newest read of the list: a release may have to wait for its answer.
+  const lastRead = useRef<Promise<SetupList>>();
+  const setups = useApi(() => (lastRead.current = getSetups(selector)), [selector], poll);
   const me = useApi(getMe, [], { ...poll, enabled: !noActions });
 
   const data = setups.data;
+  if (data?.setups.some((s) => s.automation)) wide.current = true;
   const block = noActions ? undefined : acquireBlock(me.data, sessionIsManager(session));
   // Follow live prices, but never switch a dialog to a replacement offer.
   const openTransfer = (s: Setup) => {
@@ -121,11 +157,44 @@ export default function SetupsPage() {
   }, [selectorError, failed]);
   // After a filter change the row count is announced: at once for a filter applied in the browser, and for a
   // selector when its response is in. A refresh on its own leaves `countDue` unset and announces nothing.
+  // The one exception is a change of phase of the viewer's own request, which they are waiting for (UX 12.5).
   useEffect(() => {
+    if (!data) return;
+    const said: string[] = [];
     const due = countDue.current;
-    if (!due || !data || due.after === data) return;
-    countDue.current = undefined;
-    setStatus(due.prefix + shownText(rows.length));
+    if (due && due.after !== data) {
+      countDue.current = undefined;
+      said.push(due.prefix + shownText(rows.length));
+    }
+    if (phasesOf.current !== data) {
+      phasesOf.current = data;
+      for (const s of data.setups) {
+        const request = s.automation?.request;
+        if (!request) continue;
+        const now = `${request.phase}${request.overdue ? " overdue" : ""}`;
+        const before = phases.current.get(request.id);
+        const news = before !== undefined && before !== now ? phaseNews(request) : undefined;
+        if (news) said.push(`${s.name}: ${news}.`);
+        phases.current.set(request.id, now);
+      }
+    }
+    if (said.length > 0) setStatus(said.join(" "));
+  });
+
+  // After a dialog about a request: focus on the row's Deploy or Undeploy button, else on its status lines, else on the heading (UX 5.2, 12.3).
+  // The refresh that follows an accepted request takes the button away, so this looks again until the focus has moved on.
+  useEffect(() => {
+    const back = returning.current;
+    if (!back || action) return;
+    if (back.el && (back.el.isConnected || document.activeElement !== document.body)) {
+      if (document.activeElement !== back.el) returning.current = undefined;
+      return;
+    }
+    back.el =
+      regionRef.current?.querySelector<HTMLElement>(`[data-request="${back.id}"]:not(:disabled)`) ??
+      regionRef.current?.querySelector<HTMLElement>(`[data-status="${back.id}"]`) ??
+      headingRef.current;
+    back.el?.focus();
   });
 
   /** Applies selector text. The count is announced only when a request follows. */
@@ -177,6 +246,10 @@ export default function SetupsPage() {
   if (liveSnapshot) lastSnapshot.current = liveSnapshot;
   const kept = lastSnapshot.current;
   const panel = detailsId === undefined ? undefined : (liveSnapshot ?? (kept?.setup.id === detailsId ? kept : undefined));
+  const openDetails = (id: number, focus: DetailsFocus) => {
+    setDetailsFocus(focus);
+    setDetailsId(id);
+  };
   const closeDetails = () => setDetailsId(undefined);
 
   const applySelector = (e: FormEvent) => {
@@ -184,18 +257,21 @@ export default function SetupsPage() {
     applyText(selectorDraft);
   };
 
+  // The error of a list that Release read again: the page then says only what became of the release.
+  const failedCheck = useRef<unknown>();
   const reloadAll = () => {
     setups.reload();
     me.reload();
   };
 
-  const confirmAcquire = async () => {
+  const confirmAcquire = async (thenDeploy: boolean) => {
     if (!acquiring) return;
     setAcquireBusy(true);
     setAcquireError(undefined);
     try {
-      await acquireSetup(acquiring.id);
-      toast.push(`Acquired ${acquiring.name}.`, "success");
+      const hold = await acquireSetup(acquiring.id);
+      if (thenDeploy) setAction({ kind: "deploy", target: { setupId: acquiring.id, setup: acquiring.name, holdId: hold.id, justAcquired: true } });
+      else toast.push(`Acquired ${acquiring.name}.`, "success");
       setAcquiring(undefined);
       reloadAll();
     } catch (e) {
@@ -205,25 +281,25 @@ export default function SetupsPage() {
     }
   };
 
-  const release = async (s: Setup) => {
-    if (!s.holder) return;
-    setReleasing(s.holder.hold_id);
-    setActionError(undefined);
-    try {
-      const done = await releaseHold(s.holder.hold_id);
-      toast.push(
-        isPendingRelease(done)
-          ? `Release requested for ${s.name}. It completes when the setup is torn down.`
-          : `Released ${s.name}.`,
-        "success",
-      );
-      reloadAll();
-    } catch (e) {
-      setActionError(e instanceof ApiError ? e.message : "Release failed.");
-    } finally {
-      setReleasing(null);
-    }
-  };
+  const { releasing, error: releaseError, release, dialog: releaseDialog } = useRelease({
+    // The page's own list, so that it shows what was read. A failed read has its own message, below.
+    readAgain: async (h) => {
+      setups.reload();
+      const read = lastRead.current!;
+      try {
+        const now = await read;
+        const s = now.setups.find((x) => x.name === h.setup);
+        // A selector can hide the setup: that does not mean that the hold is gone.
+        if (!s && selector !== "") throw new Error("not in the filtered list");
+        return s?.holder?.is_you && s.holder.hold_id === h.holdId ? shownHold(s) : undefined;
+      } catch (e) {
+        failedCheck.current = e;
+        throw e;
+      }
+    },
+    reload: reloadAll,
+    headingRef,
+  });
 
   // Line 1: the cost now and at the highest band, as a button that opens the panel. It is the row's only way in.
   // The cost is a number first: text colour, the cost now in bold, a dotted underline as the sign that it opens
@@ -235,7 +311,7 @@ export default function SetupsPage() {
     const reason = s.state === "held" && s.metering && !s.metering.active ? s.metering.reason : null;
     return (
       <>
-        <button type="button" className={styles.costButton} data-cost="" onClick={() => setDetailsId(s.id)}>
+        <button type="button" className={styles.costButton} data-cost="" onClick={() => openDetails(s.id, "price")}>
           <span aria-hidden="true">
             <span className={styles.costNow}>{formatRate(now)}</span>
             {range ? (
@@ -268,47 +344,105 @@ export default function SetupsPage() {
       ""
     );
 
+  /** Opens a dialog about a request on the viewer's own hold. */
+  const openRequest = (s: Setup, kind: RequestAction["kind"], from?: DetailsAction) => {
+    if (!s.holder) return;
+    const target = { setupId: s.id, setup: s.name, holdId: s.holder.hold_id, offeredTo: s.holder.transfer_to, last: s.automation?.request };
+    setAction({ kind, target: { ...target, change: from === "change" }, from });
+  };
+  // One dialog at a time: an action of the details closes them and opens its own.
+  const actOnRequest = (s: Setup, from: DetailsAction) => {
+    const kind = from === "cancel" ? "cancel" : s.automation?.request?.action;
+    if (!kind) return;
+    closeDetails();
+    openRequest(s, kind, from);
+  };
+  const finishAction = () => {
+    if (action) returning.current = { id: action.target.setupId };
+    setAction(undefined);
+  };
+  /** Closed with nothing done: back to the details it came from, as long as they have a request to show. */
+  const dismissAction = () => {
+    if (action?.from && data?.setups.some((s) => s.id === action.target.setupId && s.automation?.request)) {
+      openDetails(action.target.setupId, action.from);
+      setAction(undefined);
+    } else {
+      finishAction();
+    }
+  };
+
   // Every column is one line (`nowrap`); the cost cell's reason line has its own width and wraps (UI-20).
   // State, Held by, Cost and the action have a stated width and Setup takes the rest, so no column moves when a
-  // state or a holder changes; the action is flush with the table's right edge (UI-27, D105).
+  // state or a holder changes; the action is flush with the table's right edge (UI-27, D105). The second set of widths
+  // was measured with three buttons and a status line in the row (tasks/17-ui-row-deploy).
+  const w = wide.current ? { state: "224px", holder: "264px", action: "320px" } : { state: "176px", holder: "296px", action: "276px" };
   const allColumns: Column<Setup>[] = [
-    { key: "name", header: "Setup", nowrap: true, render: (s) => <strong><Clip text={s.name} max={32} /></strong> },
+    {
+      key: "name",
+      header: "Setup",
+      nowrap: true,
+      render: (s) => (
+        <strong>
+          {wide.current ? (
+            <span className={styles.nameCut} title={s.name}>
+              {s.name}
+            </span>
+          ) : (
+            <Clip text={s.name} max={32} />
+          )}
+        </strong>
+      ),
+    },
     {
       key: "state",
       header: "State",
       nowrap: true,
-      width: "176px",
+      width: w.state,
       render: (s) =>
         s.state === "free" ? (
           <Badge tone="green">Free</Badge>
         ) : s.state === "disabled" ? (
           <Badge tone="grey">Disabled</Badge>
-        ) : s.deployed ? (
-          <Badge tone="blue">Deployed</Badge>
         ) : (
-          <Badge tone="grey">Acquired · deploying</Badge>
+          <>
+            {s.deployed ? <Badge tone="blue">Deployed</Badge> : <Badge tone="grey">{acquiredText(!!s.automation, openRequestOfSetup(s))}</Badge>}
+            <StatusLines request={s.automation?.request} setup={s.name} setupId={s.id} onOpen={() => openDetails(s.id, "deployment")} />
+          </>
         ),
     },
-    { key: "holder", header: "Held by", nowrap: true, width: "296px", render: holderCell },
+    { key: "holder", header: "Held by", nowrap: true, width: w.holder, render: holderCell },
     { key: "cost", header: "Cost (tokens / h)", nowrap: true, width: "176px", render: costCell },
     {
       key: "action",
       header: "",
       nowrap: true,
       align: "right",
-      width: "276px",
+      width: w.action,
       render: (s) => (
         <span className={styles.actions}>
           {s.holder?.is_you ? (
             s.holder.release_requested_at ? (
               <Badge tone="amber">Releasing</Badge>
             ) : (
-              <OwnerActions
-                pending={!!s.holder.transfer_to}
-                disabled={releasing === s.holder.hold_id}
-                onTransfer={() => openTransfer(s)}
-                onRelease={() => void release(s)}
-              />
+              <>
+                {s.automation?.can_deploy ? (
+                  <Button disabled={releasing === s.holder.hold_id} data-request={s.id} aria-label={`Deploy ${s.name}`} onClick={() => openRequest(s, "deploy")}>
+                    Deploy
+                  </Button>
+                ) : null}
+                {s.automation?.can_undeploy ? (
+                  <Button disabled={releasing === s.holder.hold_id} data-request={s.id} aria-label={`Undeploy ${s.name}`} onClick={() => openRequest(s, "undeploy")}>
+                    Undeploy
+                  </Button>
+                ) : null}
+                <OwnerActions
+                  holdId={s.holder.hold_id}
+                  pending={!!s.holder.transfer_to}
+                  disabled={releasing === s.holder.hold_id}
+                  onTransfer={() => openTransfer(s)}
+                  onRelease={() => void release(shownHold(s))}
+                />
+              </>
             )
           ) : null}
           {s.holder?.transfer_offered && !s.holder.release_requested_at ? (
@@ -337,12 +471,11 @@ export default function SetupsPage() {
   // The local admin can neither acquire nor hold: no row has an action, so the column is left out.
   const columns = noActions ? allColumns.filter((c) => c.key !== "action") : allColumns;
 
-  const otherError = setups.error && !selectorError ? setups.error : undefined;
-  const cost = acquiring?.cost_per_hour_tokens;
+  const otherError = setups.error && !selectorError && setups.error !== failedCheck.current ? setups.error : undefined;
 
   return (
     <div className="page">
-      <div className={styles.region}>
+      <div ref={regionRef} className={styles.region}>
         <div className={styles.titleRow}>
           <h1 ref={headingRef} tabIndex={-1}>Setups</h1>
           {data ? (
@@ -442,7 +575,7 @@ export default function SetupsPage() {
         ) : null}
 
         {block ? <Alert tone="warning">{block}</Alert> : null}
-        {actionError ? <Alert tone="error">{actionError}</Alert> : null}
+        {releaseError ? <Alert tone="error">{releaseError}</Alert> : null}
         {otherError ? <Alert tone="error">{otherError.message}</Alert> : null}
         {setups.loading && !data ? <p role="status">Loading…</p> : null}
         {data ? (
@@ -457,39 +590,49 @@ export default function SetupsPage() {
           </div>
         ) : null}
 
-        <Modal
-          open={!!panel}
-          title={panel ? `Details: ${panel.setup.name}` : "Details"}
-          onClose={closeDetails}
-          footer={<Button onClick={closeDetails}>Close</Button>}
-          fallbackFocus={headingRef}
-        >
-          {panel ? <SetupPanel snapshot={panel} listed={!!liveSnapshot} /> : null}
-        </Modal>
+        {panel ? (
+          <DetailsDialog
+            snapshot={panel}
+            listed={!!liveSnapshot}
+            focus={detailsFocus}
+            onAction={(kind) => actOnRequest(panel.setup, kind)}
+            onClose={closeDetails}
+            fallbackFocus={headingRef}
+          />
+        ) : null}
 
         {transfer ? (
           <TransferDialog setup={transferSetup} block={block} onClose={() => setTransfer(undefined)} reload={reloadAll} />
         ) : null}
 
-        <ConfirmDialog
-          open={!!acquiring}
-          title={acquiring ? `Acquire ${acquiring.name}?` : "Acquire"}
-          confirmLabel="Acquire"
-          busy={acquireBusy}
-          error={acquireError}
-          onConfirm={() => void confirmAcquire()}
-          onCancel={() => setAcquiring(undefined)}
-        >
-          {acquiring && cost ? (
-            <>
-              <p>
-                Cost now {formatRate(cost.now)} tokens / h, up to {formatRate(cost.at_peak)} tokens / h at the highest multiplier
-                {data?.pricing ? ` (${formatMultiplier(data.pricing.peak_multiplier)})` : ""}.
-              </p>
-              {data?.metering_description ? <p>Charging starts: {data.metering_description}.</p> : null}
-            </>
-          ) : null}
-        </ConfirmDialog>
+        {acquiring ? (
+          <AcquireDialog
+            setup={acquiring}
+            list={data}
+            busy={acquireBusy}
+            error={acquireError}
+            onAcquire={(thenDeploy) => void confirmAcquire(thenDeploy)}
+            onCancel={() => setAcquiring(undefined)}
+          />
+        ) : null}
+
+        {action?.kind === "deploy" ? (
+          <DeployDialog target={action.target} onClose={dismissAction} onDone={finishAction} reload={reloadAll} fallbackFocus={headingRef} />
+        ) : null}
+        {action?.kind === "undeploy" ? (
+          <UndeployDialog target={action.target} onClose={dismissAction} onDone={finishAction} reload={reloadAll} fallbackFocus={headingRef} />
+        ) : null}
+        {action?.kind === "cancel" && action.target.last ? (
+          <CancelDialog
+            setup={action.target.setup}
+            request={action.target.last}
+            onClose={dismissAction}
+            onDone={finishAction}
+            reload={reloadAll}
+            fallbackFocus={headingRef}
+          />
+        ) : null}
+        {releaseDialog}
       </div>
     </div>
   );

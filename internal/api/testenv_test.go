@@ -107,6 +107,11 @@ type backendOpts struct {
 	noReceiver bool
 	// callTimeout is how long the receiver has to answer; zero means 30 seconds.
 	callTimeout time.Duration
+	// hooks get every event too, after the fake hook.
+	hooks []hourglass.Hook
+	// dueAfter is how the loop that makes requests due waits, for a test that
+	// runs it; nil means time.After.
+	dueAfter func(time.Duration) <-chan time.Time
 }
 
 func newBackend(t *testing.T, o backendOpts) *backend {
@@ -152,7 +157,7 @@ func newBackend(t *testing.T, o backendOpts) *backend {
 		prov: hourglasstest.NewFakeProvider(), pressure: hourglasstest.NewFakePressureSource(),
 		policy: hourglasstest.NewFakePolicy(), hook: hourglasstest.NewFakeHook(), dbPath: dbPath}
 	b.pressure.SetValue(0.8) // 2x with the default bands
-	b.ev = events.New([]hourglass.Hook{b.hook}, st, events.WithTimeout(time.Second))
+	b.ev = events.New(append([]hourglass.Hook{b.hook}, o.hooks...), st, events.WithTimeout(time.Second))
 	if o.startEvents {
 		b.ev.Start(ctx)
 	}
@@ -180,7 +185,7 @@ func newBackend(t *testing.T, o backendOpts) *backend {
 		Events: b.ev, Ledger: b.led, Clock: b.clk, Logger: log})
 	hs := holds.NewService(holds.Deps{Store: st, Events: b.ev, ProviderConfigured: true, Clock: b.clk, Logger: log,
 		Poll: func() holds.PollView { return b.col.LastPoll().ForHolds() }})
-	dd := deployments.Deps{Store: st, Clock: b.clk, Logger: log, Timeout: o.callTimeout}
+	dd := deployments.Deps{Store: st, Clock: b.clk, Logger: log, Timeout: o.callTimeout, After: o.dueAfter}
 	b.receiver = hourglasstest.NewFakeReceiver()
 	if !o.noReceiver {
 		dd.Receiver = b.receiver

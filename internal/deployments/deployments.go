@@ -23,8 +23,6 @@ const (
 	CallTimeout = 30 * time.Second
 	// MaxMessage bounds, in characters, each text of the service a person sees.
 	MaxMessage = 500
-	// maxLogged bounds deployment_calls.message.
-	maxLogged = 200
 	// logTimeout bounds the write of the call's row, also during a shutdown.
 	logTimeout = 5 * time.Second
 
@@ -110,7 +108,8 @@ func (s *Service) ReceiverName() (name string, ok bool) {
 	return s.d.Receiver.Name(), true
 }
 
-// Result is how a call ended. Its texts are redacted and safe to show and store.
+// Result is how a call ended. Its texts are redacted, and shown only to the
+// person who typed the answers: the call's row does not keep them (D147).
 type Result struct {
 	Outcome string // a store.DeploymentCall* outcome
 	// Message and Fields are what the service wrote with a refusal; Message is
@@ -210,11 +209,13 @@ func reasonOf(ctx context.Context, err error) *hourglass.ReceiverError {
 	return &hourglass.ReceiverError{Reason: hourglass.ReceiverUnreachable}
 }
 
-// log writes the call's row and one log line. A row that cannot be written
-// does not change how the call ended.
+// log writes the call's row and one log line. Neither has any text of the
+// service: of a refusal the row says only that the call was refused, because a
+// secret the service repeats in a changed form cannot be recognised (D147). A
+// row that cannot be written does not change how the call ended.
 func (s *Service) log(kind string, call hourglass.DeploymentCall, at time.Time, res Result) {
 	row := store.DeploymentCall{At: at, Kind: kind, Action: call.Request.Action, Outcome: res.Outcome,
-		Reason: res.Reason, Message: cut(res.Message, maxLogged), DurationMS: res.Duration.Milliseconds()}
+		Reason: res.Reason, DurationMS: res.Duration.Milliseconds()}
 	if res.HTTPStatus != 0 {
 		row.Message = "HTTP " + strconv.Itoa(res.HTTPStatus)
 	}

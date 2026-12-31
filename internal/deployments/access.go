@@ -125,13 +125,14 @@ func (a *Access) Hold(h store.Hold, setup store.Setup) *HoldAccess {
 	return out
 }
 
-// Requests returns every open request, oldest first, and of each setup the
-// request that ended last (DEP-16). It answers in every mode.
+// Requests returns every open request, oldest first, and the last result of
+// each setup: the request that ended last, leaving out those that were only
+// changed (DEP-16, D146). It answers in every mode.
 func (s *Service) Requests(ctx context.Context) (open, last []store.DeploymentRequest, err error) {
 	if open, err = s.d.Store.ListOpenDeploymentRequests(ctx); err != nil {
 		return nil, nil, err
 	}
-	if last, err = s.d.Store.LastEndedDeploymentRequests(ctx); err != nil {
+	if last, err = s.d.Store.LastDeploymentResults(ctx); err != nil {
 		return nil, nil, err
 	}
 	// One that ended between the two reads is listed once.

@@ -244,7 +244,7 @@ func TestDEP5_NothingTheServiceRepeatsLeavesTheCallPath(t *testing.T) {
 		handler         http.HandlerFunc
 		outcome, stored string
 	}{
-		{"a refusal", (&recorder{}).handler(200, refusal), "refused", "no: [redacted]"},
+		{"a refusal", (&recorder{}).handler(200, refusal), "refused", ""},
 		{"a 502", echoes(502, "", ""), "not_delivered", "HTTP 502"},
 		{"a malformed reply", echoes(200, "", "}"), "not_delivered", ""},
 		{"the request as the reply", echoes(200, "", ""), "not_delivered", ""},

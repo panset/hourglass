@@ -4,6 +4,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -184,6 +185,13 @@ type testResult struct {
 	DurationMS int64             `json:"duration_ms"`
 }
 
+// testAudit is the audit snapshot of a test request: how it ended, and no
+// answer or text of the service.
+type testAudit struct {
+	Outcome string `json:"outcome"`
+	Reason  string `json:"reason,omitempty"` // only when not delivered
+}
+
 // sendTestRequest is POST /api/v1/admin/automation/test-request (DEP-28).
 func (a *API) sendTestRequest(w http.ResponseWriter, r *http.Request) {
 	caller, ok := adminCaller(w, r)
@@ -212,6 +220,14 @@ func (a *API) sendTestRequest(w http.ResponseWriter, r *http.Request) {
 			err = answersRefused(ae)
 		}
 		a.adminFail(w, r, err)
+		return
+	}
+	// The request was sent, so it is audited also when the browser has gone.
+	ctx := context.WithoutCancel(r.Context())
+	if err := a.d.Store.Tx(ctx, func(tx *store.Tx) error {
+		return putAudit(ctx, tx, caller.ID, auditAutomationTestRequest, "automation:test_request", nil, testAudit{res.Outcome, res.Reason}, a.d.Clock.Now())
+	}); err != nil {
+		a.writeError(w, r, err)
 		return
 	}
 	out := testResult{Outcome: res.Outcome, Message: nullIfEmpty(res.Message), Fields: res.Fields, Reason: nullIfEmpty(res.Reason),
@@ -263,8 +279,8 @@ type testerRequests struct {
 	Failed    int `json:"failed"`
 }
 
-// automationCall is one call to the integration service. Its message was
-// redacted and cut when the call ended.
+// automationCall is one call to the integration service. Its message is
+// Hourglass's own, such as "HTTP 502"; a refusal has none (D147).
 type automationCall struct {
 	ID         int64   `json:"id"`
 	At         string  `json:"at"`

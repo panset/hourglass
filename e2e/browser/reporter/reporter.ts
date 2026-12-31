@@ -6,7 +6,10 @@
 //     and records every event it accepts;
 //   - a reporter that sends the full set of reported weights (when it has any), the full set of deployed setups and
 //     the lab pressure with its service token, once on command and then every few seconds like a real service would
-//     (a heartbeat), until it is told to go silent. Weights go first, then deployments (docs/integrating.md).
+//     (a heartbeat), until it is told to go silent. Weights go first, then deployments (docs/integrating.md);
+//   - the automation that carries out deployment requests (docs/design/deployment-requests.md): the receiver decides on
+//     each submit (accepts, or refuses with a message per field), can be taken down and brought back, and can miss
+//     deployment_request.due; `Automation` reads the open requests and reports how each is going. The scenario says when.
 // Reports carry no observed_at, so Hourglass stamps them with its own (movable) clock.
 import crypto from "node:crypto";
 import http from "node:http";
@@ -25,8 +28,33 @@ export interface ReceivedEvent {
   };
 }
 
+/** The answer to one field, as the service gets it: exactly one member. */
+export type Answer = { choice: string } | { text: string } | { preset: string } | { secret: string } | { checked: boolean };
+
+/** The body of deployment_request.submit. It holds what people typed as secrets: never print one. */
+export interface SubmitCall {
+  type: string;
+  time: string;
+  test: boolean;
+  request: { id: number; replaces: number | null; action: "deploy" | "undeploy"; run_at: string | null; release_when_deleted: boolean; answers: Record<string, Answer> };
+  user: { username: string; email: string } | null;
+  setup: { name: string } | null;
+  hold: { id: number; setup: string } | null;
+}
+export type Decision = { accepted: true } | { accepted: false; message: string; fields?: Record<string, string> };
+
+const SUBMIT = "deployment_request.submit";
+const DUE = "deployment_request.due";
+
 export class Receiver {
   readonly events: ReceivedEvent[] = [];
+  /** Every submit that was asked, oldest first. Not among `events`, because a submit holds secrets. */
+  readonly submits: SubmitCall[] = [];
+  /** What the service says to a submit. */
+  decide: (call: SubmitCall) => Decision = () => ({ accepted: true });
+  /** While true the service misses deployment_request.due: it answers 503 and keeps only the ids of the requests, in `missed`. */
+  missDue = false;
+  readonly missed: number[] = [];
   /** Requests refused because the signature did not verify (must stay 0). */
   badSignatures = 0;
   private seq = 0;
@@ -48,11 +76,23 @@ export class Receiver {
           res.writeHead(401).end();
           return;
         }
+        const type = String(req.headers["x-hourglass-event"] ?? "");
+        const body = JSON.parse(raw.toString("utf8"));
+        if (type === SUBMIT) {
+          this.submits.push(body as SubmitCall);
+          res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(this.decide(body as SubmitCall)));
+          return;
+        }
+        if (type === DUE && this.missDue) {
+          this.missed.push(body.data.request.id);
+          res.writeHead(503).end();
+          return;
+        }
         this.events.push({
-          type: String(req.headers["x-hourglass-event"] ?? ""),
-          headerType: String(req.headers["x-hourglass-event"] ?? ""),
+          type,
+          headerType: type,
           at: ++this.seq,
-          body: JSON.parse(raw.toString("utf8")),
+          body,
         });
         res.writeHead(200).end();
       });
@@ -63,8 +103,13 @@ export class Receiver {
     });
   }
 
+  /** Takes the receiver down: nothing listens on its port until `start`. Kept connections are closed too. */
   stop(): Promise<void> {
-    return new Promise((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()));
+    return new Promise((resolve) => {
+      if (!this.server) return resolve();
+      this.server.close(() => resolve());
+      this.server.closeAllConnections();
+    });
   }
 
   /** Events of a type that arrived after `after` (a value of `mark()`), optionally filtered. */
@@ -168,5 +213,49 @@ export class Reporter {
 
   setToken(t: string) {
     this.token = t;
+  }
+}
+
+/** An open request as the service reads it: a secret answer says only that one was given. */
+export interface OpenRequest {
+  id: number;
+  action: "deploy" | "undeploy";
+  phase: "scheduled" | "due" | "in_progress";
+  run_at: string | null;
+  due_at: string | null;
+  release_when_deleted: boolean;
+  setup: { name: string };
+  hold: { id: number };
+  answers: Record<string, unknown>;
+}
+
+/** The half of the service that carries out deployment requests: what it reads, and what it reports. */
+export class Automation {
+  /** Every answer Hourglass gave it, for the search for secrets. */
+  readonly answers: string[] = [];
+
+  constructor(private readonly base: string, private readonly token: string) {}
+
+  private async call(method: string, path: string, body?: unknown): Promise<{ status: number; text: string }> {
+    const r = await fetch(`${this.base}/api/v1/integration/deployment-requests${path}`, {
+      method,
+      headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await r.text();
+    this.answers.push(text);
+    return { status: r.status, text };
+  }
+
+  /** The open requests: the authority on what there is to do, whatever events arrived. */
+  async open(): Promise<{ mode: string; requests: OpenRequest[] }> {
+    const { status, text } = await this.call("GET", "");
+    if (status !== 200) throw new Error(`reading the open requests answered ${status}: ${text}`);
+    return JSON.parse(text);
+  }
+
+  async report(id: number, phase: "in_progress" | "succeeded" | "failed", message: string, resolved?: Record<string, string>): Promise<void> {
+    const { status, text } = await this.call("POST", `/${id}/status`, { phase, message, resolved });
+    if (status !== 200) throw new Error(`reporting ${phase} on request ${id} answered ${status}: ${text}`);
   }
 }

@@ -790,7 +790,8 @@ func TestDEP14_SetupsCarryWhatEachRowNeeds(t *testing.T) {
 				t.Errorf("automation\n got %s\nwant %s", adBytes(row["automation"]), adBytes(want))
 			}
 			// The badge and "Releasing" come from fields v1.9.0 has.
-			if row["deployed"] != c.reported || (row["holder"].(ujobj)["release_requested_at"] != nil) != c.pending {
+			holder, held := row["holder"].(ujobj)
+			if !held || row["deployed"] != c.reported || (holder["release_requested_at"] != nil) != c.pending {
 				t.Errorf("deployed %v, holder %v", row["deployed"], row["holder"])
 			}
 			if t.Failed() {
@@ -847,7 +848,11 @@ func TestDEP14_SetupsSayWhyARequestEndedAndWhetherItIsConfirmed(t *testing.T) {
 	want := func(when string, end, confirmed any) {
 		t.Helper()
 		body := e.do("GET", "/api/v1/setups", &e.alice, false, "").Body.String()
-		r := e.setupRow(&e.alice, "lab-03")["automation"].(ujobj)["request"].(ujobj)
+		own, _ := e.setupRow(&e.alice, "lab-03")["automation"].(ujobj)
+		r, ok := own["request"].(ujobj)
+		if !ok {
+			t.Fatalf("%s: the row has no request: %v", when, own)
+		}
 		if v, has := r["end_reason"]; v != end || has != (end != nil) {
 			t.Errorf("%s: end_reason %v (present %v), want %v", when, v, has, end)
 		}

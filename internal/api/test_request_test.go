@@ -111,8 +111,16 @@ func TestDEP28_TestRequestStoresNothingAndNeedsNoHold(t *testing.T) {
 	if n := len(after["deployment_calls"]); n != 1 {
 		t.Errorf("%d call rows, want 1", n)
 	}
+	// The one audit entry (D148) says how it ended, and no answer.
+	if n := len(after["audit_log"]) - len(before["audit_log"]); n != 1 {
+		t.Errorf("%d audit entries, want 1", n)
+	}
+	if rows := e.audits("automation.test_request"); len(rows) != 1 || rows[0].BeforeJSON != "" || rows[0].AfterJSON != `{"outcome":"accepted"}` {
+		t.Errorf("audit entries %+v", rows)
+	}
 	for _, m := range []map[string][]string{before, after} {
 		delete(m, "deployment_calls")
+		delete(m, "audit_log")
 		delete(m, "sqlite_sequence") // counts the call's row
 	}
 	if !reflect.DeepEqual(after, before) {
@@ -407,5 +415,43 @@ func TestDEP28_OnlyAnAdminSendsATestRequest(t *testing.T) {
 				t.Errorf("%d %s, %d calls; want %d and none", rec.Code, rec.Body, called, want)
 			}
 		})
+	}
+}
+
+// D148: a test request leaves one audit entry with who sent it, when and how
+// it ended, and no answer, secret or not.
+func TestDEP28_ATestRequestIsAudited(t *testing.T) {
+	e := newAdEnv(t)
+	e.saveForm(neutralFields)
+	e.receiver.SetAnswer(hourglass.DeploymentAnswer{Accepted: true, Message: testSecret})
+	n := 0
+	audited := func(want string) {
+		t.Helper()
+		uWantOK(t, e.send("POST", testRequestPath, testAnswers(testSecret)), 200)
+		rows := e.audits("automation.test_request") // newest first
+		if n++; len(rows) != n {
+			t.Fatalf("%d audit entries after %d test requests", len(rows), n)
+		}
+		// Compared whole, so there is no room in it for an answer.
+		r := rows[0]
+		if r.ActorID == nil || *r.ActorID != e.admin.ID || !r.CreatedAt.Equal(e.clk.Now()) || r.Target != "automation:test_request" ||
+			r.BeforeJSON != "" || r.AfterJSON != want {
+			t.Errorf("audit entry %+v, want %s", r, want)
+		}
+		e.clk.Advance(time.Minute)
+	}
+	audited(`{"outcome":"accepted"}`)
+	e.receiver.SetAnswer(hourglass.DeploymentAnswer{Message: "Not " + testSecret, Fields: map[string]string{"build": "latest_passed"}})
+	audited(`{"outcome":"refused"}`)
+	for _, reason := range []string{hourglass.ReceiverUnreachable, hourglass.ReceiverTimeout, hourglass.ReceiverCertificate, hourglass.ReceiverStatus, hourglass.ReceiverInvalidReply} {
+		e.receiver.SetScript(func(context.Context, hourglass.DeploymentCall) (hourglass.DeploymentAnswer, error) {
+			return hourglass.DeploymentAnswer{}, &hourglass.ReceiverError{Reason: reason, HTTPStatus: 502, Detail: testSecret}
+		})
+		audited(`{"outcome":"not_delivered","reason":"` + reason + `"}`)
+	}
+	// One that was never sent is not a test request.
+	adErr(t, e.send("POST", testRequestPath, `{"answers":{}}`), 400, apierr.Validation)
+	if rows := e.audits("automation.test_request"); len(rows) != n {
+		t.Errorf("%d audit entries, want %d", len(rows), n)
 	}
 }

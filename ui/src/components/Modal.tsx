@@ -182,6 +182,8 @@ export interface ConfirmDialogProps {
   onCancel: () => void;
   /** False when the caller puts a field in the dialog (a click beside it must not lose the input). */
   dismissOnBackdrop?: boolean;
+  /** As on `Modal`. */
+  fallbackFocus?: RefObject<HTMLElement>;
 }
 
 /** Modal with Cancel and Confirm. The caller owns the request and decides when to close. */
@@ -197,6 +199,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   dismissOnBackdrop,
+  fallbackFocus,
 }: ConfirmDialogProps) {
   return (
     <Modal
@@ -205,6 +208,7 @@ export function ConfirmDialog({
       onClose={onCancel}
       busy={busy}
       dismissOnBackdrop={dismissOnBackdrop}
+      fallbackFocus={fallbackFocus}
       footer={
         <>
           <Button variant={destructive ? "destructive" : "primary"} disabled={busy} onClick={onConfirm}>
